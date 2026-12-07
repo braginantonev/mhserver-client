@@ -137,7 +137,7 @@ impl FileManager {
         };
         
         // using Some(target) instead None to not lock dirs_head again
-        self.get_files(client, Some(target)).await
+        self.get_and_store_files(client, Some(target)).await
     }
 
     /// Go to previous folder, and return files list
@@ -149,12 +149,12 @@ impl FileManager {
         };
 
         // using Some(target) instead None to not lock dirs_head again
-        self.get_files(client, Some(target)).await
+        self.get_and_store_files(client, Some(target)).await
     }
 
     pub async fn cd(&self, client: Client, target: path::ServerPath) -> Result<FilesList, ServiceError> {
         *self.dirs_head.write().await.path_mut() = target.clone();
-        self.get_files(client, Some(target)).await
+        self.get_and_store_files(client, Some(target)).await
     }
 
     //* API requests
@@ -233,25 +233,59 @@ impl FileManager {
         Ok(())
     }
 
-    /// Get files list from server and save to local cache
-    pub async fn get_files(
+    /// Get files list from server
+    pub async fn get_files_from(
         &self,
         mut client: Client,
-        from: Option<path::ServerPath>,
+        from: path::ServerPath,
     ) -> Result<FilesList, ServiceError> {
-        let from = from.unwrap_or(self.dirs_head.read().await.path());
         let request = api::TargetDirectory {
             value: from.to_string(),
         };
 
-        let mut files = client.get_files(request).await.map_err(|st| ServiceError::from(st))?.into_inner(); 
+        Ok(client.get_files(request).await.map_err(|st| ServiceError::from(st))?.into_inner())
+    }
+
+    /// Get files list from server and store them in local cache. If `from` is `None` - service use current directory
+    pub async fn get_and_store_files(
+        &self,
+        client: Client,
+        from: Option<path::ServerPath>
+    ) -> Result<FilesList, ServiceError> {
+        let from = from.unwrap_or(self.dirs_head.read().await.path());
+        let from_root = from.count() != 0;
+
+        let mut files = self.get_files_from(client, from).await?;
         self.dirs_head.write().await.set_files(files.clone());
 
-        if from.count() != 0 {
+        if from_root {
             files = files.with_back();
         }
 
         Ok(files)
+    }
+
+    // Get files list from service recursive
+    pub async fn get_files_recursive(
+        &self,
+        client: Client,
+        from: Option<path::ServerPath>
+    ) -> Result<Vec<(path::ServerPath, FilesList)>, ServiceError> {
+        let from = from.unwrap_or(self.dirs_head.read().await.path());
+
+        let files = self.get_files_from(client.clone(), from.clone()).await?;
+        let dirs: Vec<String> = files.value.iter().filter(|f| f.is_dir).map(|d| d.name.clone()).collect();
+        
+        let mut result = vec![(from.clone(), files)];
+
+        for dir in dirs {
+            let mut sub = Box::pin(
+                self.get_files_recursive(client.clone(), Some(from.clone().with(&dir)))
+            ).await?;
+            result.append(&mut sub);
+        }
+        
+        Ok(result)
     }
 
     /// Save file to the server. That function return JoinHandle with error, if he exist

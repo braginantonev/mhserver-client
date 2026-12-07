@@ -89,6 +89,7 @@ where
         });
     }
 
+    #[allow(dead_code)]
     pub async fn close(&self) {
         self.complete.lock().await.close();
     }

@@ -59,7 +59,7 @@ impl Application {
 
                 tokio::spawn(async move {
                     let client = FilesServiceClient::new(chan.read().await.as_ref().unwrap().intercepted());
-                    let files = service.get_files(client.clone(), None).await;
+                    let files = service.get_and_store_files(client.clone(), None).await;
 
                     match files {
                         Ok(res) => FilesActions::UpdateFilesList(
@@ -346,14 +346,8 @@ impl Application {
                     let client = FilesServiceClient::new(chan.read().await.as_ref().unwrap().intercepted());
                     let from = service.current_dir().await.with(&dir_name);
                     
-                    MainActions::ShowNotification(
-                        "Using unstable method".to_string(), 
-                        "This method is unstable and can work with some troubles".to_string(),
-                        NotificationType::Info
-                    ).run_in_event_loop(win.clone());
-
                     let download_files = match service
-                        .get_files(client.clone(), Some(from.clone()))
+                        .get_files_recursive(client.clone(), Some(from.clone()))
                         .await
                     {
                         Ok(files) => files,
@@ -363,19 +357,30 @@ impl Application {
                         }
                     };
 
-                    for f in download_files.value {
-                        if semaphore.send(()).await.is_err() {
-                            eprintln!("load sem is closed");
-                            return
+                    for dir in download_files {
+                        if let Err(err) = std::fs::create_dir(dir.0.to_string()) {
+                            MainActions::ShowNotification(
+                                "failed create download dir".to_owned(),
+                                err.to_string(),
+                                NotificationType::Error
+                            ).run_in_event_loop(win);
+                            return;
                         }
 
-                        let service = service.clone();
-                        let client = client.clone();
-                        let from = from.clone();
+                        for f in dir.1.value.into_iter().filter(|f| !f.is_dir) {
+                            if semaphore.send(()).await.is_err() {
+                                eprintln!("load sem is closed");
+                                return
+                            }
 
-                        handles_pool.push_future(async move {
-                            service.download_file(client, Some(from), f.name).await
-                        }).await;
+                            let service = service.clone();
+                            let client = client.clone();
+                            let from = dir.0.clone();
+
+                            handles_pool.push_future(async move {
+                                service.download_file(client, Some(from), f.name).await
+                            }).await;
+                        }
                     }
                 });
             }
