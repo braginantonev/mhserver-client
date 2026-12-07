@@ -126,9 +126,7 @@ impl Loader {
     }
 
     async fn transfer_drop_load(&self, id: LoadID, drop_state: LoadState) {
-        println!("req to drop: {}", id);
         if let Some(to_remove) = self.loads.write().await.remove(&id) {
-            println!("droped {id}");
             to_remove.status().set_state(drop_state);
             self.ended.lock().await.push(to_remove);
         }
