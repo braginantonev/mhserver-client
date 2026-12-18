@@ -18,13 +18,29 @@ impl ServerPath {
         self.buff.pop()
     }
 
+    /// Return a previous path with appended element
     pub fn with(mut self, element: &str) -> Self {
         self.buff.push(element.to_owned());
         self
     }
 
+    /// Return a previous path with changed last element to value. If path is empty (root), working like with()
+    pub fn with_replace(mut self, element: &str) -> Self {
+        if self.count() == 0 {
+            return self.with(element);
+        }
+
+        let last = self.buff.len()-1;
+        self.buff[last] = element.to_owned();
+        self
+    }
+
     pub fn count(&self) -> usize {
         self.buff.len()
+    }
+
+    pub fn is_root(&self) -> bool {
+        self.count() == 0
     }
 
     pub fn last(&self) -> Option<&String> {

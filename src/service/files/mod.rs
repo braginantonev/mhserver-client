@@ -212,6 +212,33 @@ impl FileManager {
         Ok(())
     }
 
+    pub async fn replace_dir(
+        &self,
+        mut client: Client,
+        target: path::ServerPath,
+        to: path::ServerPath
+    ) -> Result<(), ServiceError>{
+        if target.is_root() {
+            return Err(ServiceError::new("Wrong target", Some(String::from("Attempt to rename or replace root directory")), None));
+        }
+
+        client.replace_dir(api::ReplaceDirRequest {
+            target: target.into(),
+            to: to.into(),
+        }).await.map_err(|st| ServiceError::from(st))?;
+
+        Ok(())
+    }
+
+    pub async fn rename_dir(
+        &self,
+        client: Client,
+        target: path::ServerPath,
+        new_name: &str,
+    ) -> Result<(), ServiceError> {
+        self.replace_dir(client, target.clone(), target.with_replace(new_name)).await
+    }
+
     pub async fn remove_file(
         &self,
         mut client: Client,
@@ -231,6 +258,36 @@ impl FileManager {
         };
 
         Ok(())
+    }
+
+    pub async fn replace_file(
+        &self,
+        mut client: Client,
+        mut target: path::ServerPath,
+        mut to: path::ServerPath
+    ) -> Result<(), ServiceError>{
+        if target.is_root() || to.is_root() {
+            return Err(ServiceError::new("Wrong target", Some(String::from("Root directory is replace subject or target")), None));
+        }
+
+        let old_filename = target.pop().unwrap();
+        let new_filename = to.pop().unwrap();
+
+        client.replace_file(api::ReplaceFileRequest {
+            target: Some(api::TargetFile { directory: target.into(), name: old_filename }),
+            to: Some(api::TargetFile { directory: to.into(), name: new_filename })
+        }).await.map_err(|st| ServiceError::from(st))?;
+
+        Ok(())
+    }
+
+    pub async fn rename_file(
+        &self,
+        client: Client,
+        target: path::ServerPath,
+        new_name: &str,
+    ) -> Result<(), ServiceError> {
+        self.replace_file(client, target.clone(), target.with_replace(new_name)).await
     }
 
     /// Get files list from server
@@ -460,6 +517,5 @@ impl FileManager {
                 Ok(())
             },
         }
-        
     }
 }
