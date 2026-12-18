@@ -62,6 +62,9 @@ export global FilesInternal {
     callback mkdir(name: string);
     callback rmdir(target: string);
     callback rmfile(target: string);
+    callback mvdir(target: string, to: string);
+    callback mvfile(target: string, to: string);
+    callback rename(target: File, new_name: string);
 
     callback download_directory(target: string);
     callback download_file(target: string);

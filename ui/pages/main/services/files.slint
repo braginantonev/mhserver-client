@@ -9,7 +9,16 @@ import { MenuSeparator } from "../../../components/base.slint";
 
 //* ----------------- General ----------------- *//
 
-component FolderNameInput inherits PopupWindow {
+enum InputAction {
+    MakeDirectory,
+    Rename
+}
+
+global InputSettings {
+    in-out property <InputAction> input-action;
+}
+
+component Input inherits PopupWindow {
     width: 400px;
     height: 100px;
     close-policy: close-on-click-outside;
@@ -26,20 +35,28 @@ component FolderNameInput inherits PopupWindow {
         padding: 15px;
         spacing: 5px;
 
-        Text {
+        label := Text {
             font-size: 15pt; 
-            text: @tr("Дайте имя этой сучке");
         }
 
         input := LineEdit {
-            placeholder-text: @tr("Имя папки");
-
             accepted(text) => {
                 root.close();
                 root.accepted(text);
             }
         }
-    }    
+    }
+
+    states [
+        mkdir when InputSettings.input-action == InputAction.MakeDirectory: {
+            label.text: @tr("Дайте имя этой сучке");
+            input.placeholder-text: @tr("Введите имя для директории");
+        }
+        rename when InputSettings.input-action == InputAction.Rename: {
+            label.text: @tr("Внутренность первична, наружность вторична");
+            input.placeholder-text: @tr("Введите новое имя");
+        }
+    ]
 }
 
 component SelectExtender {
@@ -133,6 +150,7 @@ component ContextMenu inherits PopupWindow {
     private property <length> element-height: 40px;
 
     callback create_folder_triggered <=> act_mkdir.clicked;
+    callback rename_triggered;
 
     width: 200px;
     x <=> ContextMenuInfo.target-x;
@@ -180,6 +198,22 @@ component ContextMenu inherits PopupWindow {
             text: @tr("Загрузить папки");
             clicked => { FilesInternal.upload_folders() }
         }
+
+        MenuSeparator {}
+
+        act_rename := MenuButton {
+            enabled: !ContextMenuInfo.target-empty;
+            height: element-height;
+            text: @tr("Переименовать");
+            clicked => { rename_triggered() }
+        }
+
+        MenuButton {
+            height: element-height;
+            text: @tr("Переместить");
+        }
+
+        MenuSeparator {}
 
         // Delete action
         MenuButton {
@@ -492,15 +526,25 @@ export component FilesServiceField inherits FieldBackground {
     
     context_menu := ContextMenu {
         create_folder_triggered => {
+            InputSettings.input-action = InputAction.MakeDirectory;
             filename_input.show();
+        }
+
+        rename_triggered => {
+            filename_input.show();
+            InputSettings.input-action = InputAction.Rename;
         }
     }
 
-    filename_input := FolderNameInput {
+    filename_input := Input {
         x: parent.width / 2 - self.width / 2;
         y: parent.height / 2 - self.height / 2;
         accepted(name) => {
-            FilesInternal.mkdir(name);
+            if InputSettings.input-action == InputAction.MakeDirectory {
+                FilesInternal.mkdir(name);
+            } else if InputSettings.input-action == InputAction.Rename {
+                FilesInternal.rename(FilesInternal.active-file, name);
+            }
         }
     }
 
