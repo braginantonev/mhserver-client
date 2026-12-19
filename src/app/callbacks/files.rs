@@ -411,6 +411,35 @@ impl Application {
             }
         });
 
+        internal.on_rename({
+            let win = win.clone();
+            let chan = self.chan.clone();
+            let service = service.clone(); 
+
+            move |file, name| {
+                let win = win.clone();
+                let chan = chan.clone();
+                let service = service.clone();
+
+                tokio::spawn(async move {
+                    let client = FilesServiceClient::new(chan.read().await.as_ref().unwrap().intercepted());
+                    let current_dir = service.current_dir().await;
+                    let target = current_dir.clone().with(&file.name);
+
+                    let res = if file.is_dir {
+                        service.rename_dir(client, target, &name).await
+                    } else {
+                        service.rename_file(client, target, &name).await
+                    };
+
+                    match res {
+                        Ok(_) => { FilesActions::UpdateFilesList(service.cached_files().await, service.current_dir().await.into()).run_in_event_loop(win); },
+                        Err(err) => { AnyActions::from(err).run_in_event_loop(win); },
+                    };
+                });
+            }
+        });
+
         internal.on_cancel_load({
             let service = service.clone();
 

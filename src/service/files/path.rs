@@ -1,4 +1,4 @@
-#[derive(Clone)]
+#[derive(Clone, PartialEq, Eq)]
 pub struct ServerPath {
     buff: Vec<String>,
 }
@@ -45,6 +45,18 @@ impl ServerPath {
 
     pub fn last(&self) -> Option<&String> {
         self.buff.last()
+    }
+
+    pub fn master(&self) -> Option<Self> {
+        if self.is_root() {
+            return None;
+        }
+
+        Some(ServerPath::new(self.buff[..self.buff.len()-1].to_vec()))
+    }
+
+    pub fn file_in_master(&self, master: ServerPath) -> bool {
+        self.buff[..self.buff.len()-1] == master.buff
     }
 }
 

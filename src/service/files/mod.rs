@@ -52,6 +52,12 @@ impl FilesList {
 
         Some(self.value.remove(target_idx))
     }
+
+    pub fn find_mut(&mut self, target: &str) -> Option<&mut api::FileInfo> {
+        self.value
+            .iter_mut()
+            .find(|x| x.name == target)
+    }
 }
 
 #[derive(Default, Clone)]
@@ -218,14 +224,24 @@ impl FileManager {
         target: path::ServerPath,
         to: path::ServerPath
     ) -> Result<(), ServiceError>{
-        if target.is_root() {
+        if target.is_root() || to.is_root() {
             return Err(ServiceError::new("Wrong target", Some(String::from("Attempt to rename or replace root directory")), None));
         }
+
+        let old_dirname = target.last().unwrap().clone();
+        let new_dirname = to.last().unwrap().clone();
+        let update_local = to.file_in_master(target.master().unwrap());
 
         client.replace_dir(api::ReplaceDirRequest {
             target: target.into(),
             to: to.into(),
         }).await.map_err(|st| ServiceError::from(st))?;
+
+        if update_local {
+            if let Some(d) = self.dirs_head.write().await.files_mut().find_mut(&old_dirname) {
+                d.name = new_dirname;
+            }
+        }
 
         Ok(())
     }
@@ -273,10 +289,18 @@ impl FileManager {
         let old_filename = target.pop().unwrap();
         let new_filename = to.pop().unwrap();
 
+        let update_local = target == to;
+
         client.replace_file(api::ReplaceFileRequest {
-            target: Some(api::TargetFile { directory: target.into(), name: old_filename }),
-            to: Some(api::TargetFile { directory: to.into(), name: new_filename })
+            target: Some(api::TargetFile { directory: target.into(), name: old_filename.clone() }),
+            to: Some(api::TargetFile { directory: to.into(), name: new_filename.clone() })
         }).await.map_err(|st| ServiceError::from(st))?;
+
+        if update_local {
+            if let Some(f) = self.dirs_head.write().await.files_mut().find_mut(&old_filename) {
+                f.name = new_filename;
+            }
+        }
 
         Ok(())
     }
