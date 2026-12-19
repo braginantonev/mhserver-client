@@ -418,6 +418,12 @@ impl Application {
 
             move |file, name| {
                 let win = win.clone();
+
+                if file.name == name {
+                    return MainActions::ShowNotification("New name is same with old".to_owned(), "New name must be different".to_owned(), NotificationType::Error)
+                        .run_in_event_loop(win);
+                }
+
                 let chan = chan.clone();
                 let service = service.clone();
 
