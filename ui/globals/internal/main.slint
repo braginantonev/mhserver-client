@@ -1,3 +1,5 @@
+import { FilesStates } from "../state/enums.slint"; 
+
 export enum Services {
     Empty,
     Files,
@@ -45,14 +47,27 @@ export struct LoadFile {
 }
 
 export global FilesInternal {
+    out property <FilesStates> state: FilesStates.Replace;
     in_out property <[string]> path: ["root"];
     in-out property <File> active-file;
+    in-out property <[File]> keep-files;
     in-out property <[File]> showed-files;
     in-out property <[LoadFile]> load-files;
     in-out property <string> available-space: "undefined"; // string, because it's not a bytes
 
     public function inactive-file() {
         active-file = {}
+    }
+
+    public function unkeep-files() {
+        keep-files = []
+    }
+
+    public function set-state(value: FilesStates) {
+        if value == FilesStates.Normal {
+            unkeep-files();
+        }
+        state = value;
     }
 
     callback update_list();
@@ -62,8 +77,7 @@ export global FilesInternal {
     callback mkdir(name: string);
     callback rmdir(target: string);
     callback rmfile(target: string);
-    callback mvdir(target: string, to: string);
-    callback mvfile(target: string, to: string);
+    callback move_here(targets: [File]);
     callback rename(target: File, new_name: string);
 
     callback download_directory(target: string);
