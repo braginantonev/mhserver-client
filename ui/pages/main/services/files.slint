@@ -2,6 +2,7 @@ import { FieldBackground } from "../../../components/fields.slint";
 import { SimpleButton, MenuButton, OutlineButton } from "../../../components/button.slint";
 import { LineEdit, ScrollView, Button } from "std-widgets.slint";
 import { ProgressIndicator } from "../../../components/progress_indicator.slint";
+import { FilesStates } from "../../../globals/state/enums.slint";
 import { FilesSettings, ColorSettings } from "../../../globals/settings.slint";
 import { FilesInternal, LoadFile, File } from "../../../globals/internal/main.slint";
 import { Assets } from "../../../assets.slint";
@@ -59,27 +60,7 @@ component Input inherits PopupWindow {
     ]
 }
 
-component SelectExtender {
-    private property <string> file-type: FilesInternal.active-file.is-dir 
-        ? @tr("Каталог")
-        : @tr("Файл");
-    
-    private property <bool> selected: FilesInternal.active-file != {};
 
-    private property <string> size: FilesInternal.active-file.size;
-    
-    private property <string> files-count: FilesInternal.showed-files.length < 5
-        ? @tr("{} элемента", FilesInternal.showed-files.length)
-        : @tr("{} элементов", FilesInternal.showed-files.length);
-
-    Text {
-        overflow: elide;
-        vertical-alignment: center;
-        text: selected
-            ? @tr("Выбрано: {} ({}) {}", FilesInternal.active-file.name, file-type, size)
-            : files-count;
-        }
-}
 
 //* ----------------- File ----------------- *//
 
@@ -179,6 +160,7 @@ component ContextMenu inherits PopupWindow {
 
         // Download action
         MenuButton {
+            enabled: FilesInternal.state == FilesStates.Normal;
             height: element-height;
             text: @tr("Скачать");
             clicked => {
@@ -188,12 +170,14 @@ component ContextMenu inherits PopupWindow {
 
         // Upload files
         MenuButton {
+            enabled: FilesInternal.state == FilesStates.Normal;
             height: element-height;
             text: @tr("Загрузить файлы");
             clicked => { FilesInternal.upload_files() }
         }
 
         MenuButton {
+            enabled: FilesInternal.state == FilesStates.Normal;
             height: element-height;
             text: @tr("Загрузить папки");
             clicked => { FilesInternal.upload_folders() }
@@ -202,13 +186,14 @@ component ContextMenu inherits PopupWindow {
         MenuSeparator {}
 
         act_rename := MenuButton {
-            enabled: !ContextMenuInfo.target-empty;
+            enabled: !ContextMenuInfo.target-empty && FilesInternal.state == FilesStates.Normal;
             height: element-height;
             text: @tr("Переименовать");
             clicked => { rename_triggered() }
         }
 
         MenuButton {
+            enabled: FilesInternal.state == FilesStates.Normal;
             height: element-height;
             text: @tr("Переместить");
         }
@@ -217,7 +202,7 @@ component ContextMenu inherits PopupWindow {
 
         // Delete action
         MenuButton {
-            enabled: !ContextMenuInfo.target-empty;
+            enabled: !ContextMenuInfo.target-empty && FilesInternal.state == FilesStates.Normal;
             height: element-height;
             text: @tr("Удалить");
             clicked => { FilesInternal.active-file.is-dir ? FilesInternal.rmdir(FilesInternal.active-file.name) : FilesInternal.rmfile(FilesInternal.active-file.name); }
@@ -233,7 +218,7 @@ component ContextMenu inherits PopupWindow {
 
         // Properties action
         MenuButton {
-            enabled: false;
+            enabled: false && FilesInternal.state == FilesStates.Normal;
             height: element-height;
             text: @tr("Параметры");
             clicked => { debug("properties triggered"); }
@@ -409,6 +394,89 @@ component Path {
     }
 }
 
+//* ----------------- Status bar ----------------- *//
+
+component SelectExtender {
+    private property <string> file-type: FilesInternal.active-file.is-dir 
+        ? @tr("Каталог")
+        : @tr("Файл");
+    
+    private property <bool> selected: FilesInternal.active-file != {};
+
+    private property <string> size: FilesInternal.active-file.size;
+    
+    private property <string> files-count: FilesInternal.showed-files.length < 5
+        ? @tr("{} элемента", FilesInternal.showed-files.length)
+        : @tr("{} элементов", FilesInternal.showed-files.length);
+
+    Text {
+        overflow: elide;
+        vertical-alignment: center;
+        font-size: 10pt;
+        text: selected
+            ? @tr("Выбрано: {} ({}) {}", FilesInternal.active-file.name, file-type, size)
+            : files-count;
+    }
+}
+
+component NormalRow inherits HorizontalLayout {
+    padding-left: 10px;
+    padding-right: 10px;
+    alignment: space-between;
+
+    // Selector
+    SelectExtender {}
+
+    // Available space label
+    Text {
+        text: @tr("Доступно места") + ": " + FilesInternal.available-space;
+        vertical-alignment: center;
+        font-size: 10pt;
+    }
+}
+
+component ReplaceRow inherits HorizontalLayout {
+    padding-left: 10px;
+    padding-right: 10px;
+    spacing: 10px;
+
+    Text {
+        font-size: 10pt;
+        vertical-alignment: center;
+        text: @tr("Переместить в эту директорию?");
+    }
+
+    Button {
+        max-width: 100px;
+        height: parent.height * 95%;
+        text: @tr("Отменить");
+
+        clicked => {
+            FilesInternal.set-state(FilesStates.Normal);
+        }
+    }
+
+    Button {
+        max-width: 100px;
+        height: parent.height * 95%;
+        text: @tr("Подтвердить");
+
+        clicked => { 
+            FilesInternal.move_here(FilesInternal.keep-files);
+            FilesInternal.set-state(FilesStates.Normal);
+        }
+    }
+}
+
+component StatusBar {
+    normal := NormalRow {
+        visible: FilesInternal.state == FilesStates.Normal;
+    }
+
+    replace := ReplaceRow {
+        visible: FilesInternal.state == FilesStates.Replace;
+    }
+}
 
 //* ----------------- Service ----------------- *//
 
@@ -507,23 +575,11 @@ export component FilesServiceField inherits FieldBackground {
 
         MenuSeparator {}
 
-        HorizontalLayout {
-            padding-left: 10px;
-            padding-right: 10px;
-            alignment: space-between;
-
-            // Selector
-            SelectExtender {}
-
-            // Available space label
-            Text {
-                text: @tr("Доступно места") + ": " + FilesInternal.available-space;
-                vertical-alignment: center;
-                font-size: 12px;
-            }
+        StatusBar {
+            height: 30px;
         }
     }
-    
+
     context_menu := ContextMenu {
         create_folder_triggered => {
             InputSettings.input-action = InputAction.MakeDirectory;
