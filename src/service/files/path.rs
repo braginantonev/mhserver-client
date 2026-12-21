@@ -1,3 +1,5 @@
+use std::path::MAIN_SEPARATOR;
+
 #[derive(Clone, PartialEq, Eq)]
 pub struct ServerPath {
     buff: Vec<String>,
@@ -60,11 +62,25 @@ impl ServerPath {
     }
 }
 
+fn from_str(value: &str) -> ServerPath {
+    if value.is_empty() || value == "/" {
+        return ServerPath::default();
+    }
+
+    ServerPath { buff: value.trim_start_matches(MAIN_SEPARATOR).split(MAIN_SEPARATOR).map(|s| s.to_owned()).collect() }
+}
+
 impl From<String> for ServerPath {
     fn from(value: String) -> Self {
-        Self { buff: value.split(std::path::MAIN_SEPARATOR).map(|s| s.to_owned()).collect() }
+        from_str(&value) 
     }
 }
+
+impl From<&str> for ServerPath {
+    fn from(value: &str) -> Self {
+        from_str(value)
+    }
+} 
 
 impl Default for ServerPath {
     fn default() -> Self {
@@ -82,8 +98,8 @@ impl ToString for ServerPath {
 
         let mut s = String::with_capacity(cap + self.count() + 1);
         for element in &self.buff {
-            s.push_str(element);
             s.push('/');
+            s.push_str(element);
         }
         s
     }
@@ -108,5 +124,5 @@ pub fn dirpath_is_correct(target: &str) -> bool {
 
 // From 3.x requires
 pub fn filepath_is_correct(target: &str) -> bool {
-    !target.is_empty() && !target.contains('/') && target.len() < 75
+    !target.is_empty() && !target.contains('/')
 }
