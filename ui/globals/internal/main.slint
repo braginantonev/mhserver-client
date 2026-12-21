@@ -36,7 +36,7 @@ export struct File {
 }
 
 export struct LoadFile {
-    id: string, // slint don't support rust u64 type. So we use string instead 
+    id: string, // slint doesn't support rust u64 type. So we use string instead 
     is_upload: bool,
     name: string,
     progress: float,
@@ -50,7 +50,7 @@ export global FilesInternal {
     out property <FilesStates> state: FilesStates.Replace;
     in_out property <[string]> path: ["root"];
     in-out property <File> active-file;
-    in-out property <[File]> keep-files;
+    in-out property <[File]> keep-files; // of course we need only a server paths of files, but slint doesn't support mapping in arrays
     in-out property <[File]> showed-files;
     in-out property <[LoadFile]> load-files;
     in-out property <string> available-space: "undefined"; // string, because it's not a bytes

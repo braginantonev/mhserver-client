@@ -18,7 +18,7 @@ use {
         FilesInternal,
         NotificationType,
     },
-    slint::ComponentHandle,
+    slint::{ComponentHandle, Model, VecModel, SharedString},
     std::sync::Arc,
 };
 
@@ -59,14 +59,13 @@ impl Application {
 
                 tokio::spawn(async move {
                     let client = FilesServiceClient::new(chan.read().await.as_ref().unwrap().intercepted());
-                    let files = service.get_and_store_files(client.clone(), None).await;
+
+                    let current_dir = service.current_dir().await;
+                    let current_dir_str = current_dir.to_string();
+                    let files = service.get_and_store_files(client.clone(), Some(current_dir)).await;
 
                     match files {
-                        Ok(res) => FilesActions::UpdateFilesList(
-                            res,
-                            String::from("/"), // todo
-                        )
-                        .run_in_event_loop(win.clone()),
+                        Ok(res) => FilesActions::UpdateFilesList(res, current_dir_str).run_in_event_loop(win.clone()),
                         Err(err) => return AnyActions::from(err).run_in_event_loop(win), // actions because, user can be unauthorized
                     };
 
@@ -442,6 +441,60 @@ impl Application {
                         Ok(_) => { FilesActions::UpdateFilesList(service.cached_files().await, service.current_dir().await.into()).run_in_event_loop(win); },
                         Err(err) => { AnyActions::from(err).run_in_event_loop(win); },
                     };
+                });
+            }
+        });
+
+        internal.on_move_here({
+            let win = win.clone();
+            let chan = self.chan.clone();
+            let service = service.clone();
+
+            move |files| {
+                let win = win.clone();
+                let chan = chan.clone();
+                let service = service.clone();
+
+                let files: Vec<(bool, SharedString, SharedString)> = files
+                    .as_any()
+                    .downcast_ref::<VecModel<crate::File>>()
+                    .unwrap()
+                    .iter()
+                    .map(|f| (f.is_dir, f.name, f.server_path))
+                    .collect();
+
+                tokio::spawn(async move {
+                    let target_dir = service.current_dir().await;
+                    let client = FilesServiceClient::new(chan.read().await.as_ref().unwrap().intercepted());
+
+                    // Because in the UI we can keep files to replace only in only one directory, so we doesn't check masters for all files.
+                    // Change this if expression was changed!
+                    if ServerPath::from(files[0].2.as_str()) == target_dir {
+                        return MainActions::ShowNotification("Replace files in same place".to_owned(), "Please, choice another dir".to_owned(), NotificationType::Info).run_in_event_loop(win);
+                    }
+
+                    for f in files.iter().map(|f| (f.0, f.1.as_str(), ServerPath::from(f.2.as_str()))) {
+                        let subject = f.2.with(f.1);
+                        let target = target_dir.clone().with(f.1);
+
+                        let response = if f.0 {
+                            service.replace_dir(client.clone(), subject, target).await
+                        } else {
+                            service.replace_file(client.clone(), subject, target).await
+                        };
+
+                        if let Err(err) = response {
+                            AnyActions::from(err).run_in_event_loop(win.clone());
+                        }   
+                    }
+
+                    let current_dir = service.current_dir().await;
+                    if current_dir == target_dir {
+                        match service.get_and_store_files(client, Some(current_dir.clone())).await {
+                            Ok(files) => FilesActions::UpdateFilesList(files, current_dir.into()).run_in_event_loop(win),
+                            Err(err) => AnyActions::from(err).run_in_event_loop(win.clone()),
+                        }
+                    }
                 });
             }
         });

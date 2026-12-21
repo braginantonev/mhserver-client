@@ -196,6 +196,13 @@ component ContextMenu inherits PopupWindow {
             enabled: FilesInternal.state == FilesStates.Normal;
             height: element-height;
             text: @tr("Переместить");
+
+            clicked => {
+                // push is temp
+                // todo: remake active-file to selected-files
+                FilesInternal.keep-files.push(FilesInternal.active-file);
+                FilesInternal.set-state(FilesStates.Replace);
+            }
         }
 
         MenuSeparator {}

@@ -230,14 +230,14 @@ impl FileManager {
 
         let old_dirname = target.last().unwrap().clone();
         let new_dirname = to.last().unwrap().clone();
-        let update_local = to.file_in_master(target.master().unwrap());
+        let rename = to.file_in_master(target.master().unwrap());
 
         client.replace_dir(api::ReplaceDirRequest {
             target: target.into(),
             to: to.into(),
         }).await.map_err(|st| ServiceError::from(st))?;
 
-        if update_local {
+        if rename {
             if let Some(d) = self.dirs_head.write().await.files_mut().find_mut(&old_dirname) {
                 d.name = new_dirname;
             }
@@ -288,15 +288,14 @@ impl FileManager {
 
         let old_filename = target.pop().unwrap();
         let new_filename = to.pop().unwrap();
-
-        let update_local = target == to;
+        let rename = target == to; // we check paths, not his masters, because we pop filename before
 
         client.replace_file(api::ReplaceFileRequest {
             target: Some(api::TargetFile { directory: target.into(), name: old_filename.clone() }),
             to: Some(api::TargetFile { directory: to.into(), name: new_filename.clone() })
         }).await.map_err(|st| ServiceError::from(st))?;
 
-        if update_local {
+        if rename {
             if let Some(f) = self.dirs_head.write().await.files_mut().find_mut(&old_filename) {
                 f.name = new_filename;
             }
