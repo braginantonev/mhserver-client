@@ -4,9 +4,9 @@ import { LineEdit, ScrollView, Button } from "std-widgets.slint";
 import { ProgressIndicator } from "../../../components/progress_indicator.slint";
 import { FilesStates } from "../../../globals/state/enums.slint";
 import { FilesSettings, ColorSettings } from "../../../globals/settings.slint";
-import { FilesInternal, LoadFile, File } from "../../../globals/internal/main.slint";
 import { Assets } from "../../../assets.slint";
 import { MenuSeparator } from "../../../components/base.slint";
+import { LoadInfo } from "../../../globals/internal/files.slint";
 
 //* ----------------- General ----------------- *//
 
@@ -24,7 +24,7 @@ component Input inherits PopupWindow {
     height: 100px;
     close-policy: close-on-click-outside;
 
-    callback accepted(string);
+    callback accepted(name: string);
     
     FieldBackground {
         enabled: true;
@@ -67,36 +67,57 @@ component Input inherits PopupWindow {
 component FileCeil {
     out property <length> mouse-x <=> touch.mouse-x;
     out property <length> mouse-y <=> touch.mouse-y;
+    out property <bool> selected;
 
     in property <image> file-icon <=> file-icon.source;
     in property <string> name <=> text.text;
 
     private property <float> hover-max-opacity: 0.1;
     private property <length> hover-add-width: 10px;
+    private property <int> queue-id;
 
-    callback selected <=> touch.clicked;
+    public function set-queue-id(value: int) {
+        queue-id = value;
+    }
+
+    public pure function get-queue-id() -> int {
+        if !selected {
+            return -1;
+        }
+
+        return queue-id;
+    }
+
+    callback selected_single;
+    callback selected_multi;
     callback opened <=> touch.double-clicked;
     callback context-triggered();
 
     touch := TouchArea {
         pointer-event(event) => {
             if event.kind == PointerEventKind.up {
-                selected();
+                selected = true;
 
-                if event.button == PointerEventButton.right {
+                if event.button == PointerEventButton.left {
+                    if event.modifiers.shift || event.modifiers.control {
+                        selected_multi()
+                    } else {
+                        selected_single()
+                    }
+                } else if event.button == PointerEventButton.right {
                     context-triggered();
-                }
+                } 
             }
         }
     }
 
-    Rectangle {
+    if touch.has-hover || selected : Rectangle {
         width: parent.width + hover-add-width;
         height: parent.height + hover-add-width;
-        background: ColorSettings.button-hover-color;
+        background: selected ? ColorSettings.active-color : ColorSettings.button-hover-color;
+        border-color: red;
+        border-width: selected ? 2px : 0;
         border-radius: 20px;
-        opacity: FilesInternal.active-file.name == name ? hover-max-opacity : touch.has-hover ? hover-max-opacity : 0;
-        animate opacity { duration: 100ms; }
     }
 
     VerticalLayout {
@@ -114,14 +135,14 @@ component FileCeil {
 //* ----------------- Context Menu ----------------- *//
 
 global ContextMenuInfo {
-    out property <bool> target-empty;
+    out property <bool> null-selected;
     out property <length> target-x;
     out property <length> target-y;
 
     private property <length> mouse-padding: 5px;
 
-    public function update_info(target_empty: bool, x: length, y: length) {
-        self.target-empty = target_empty;
+    public function update_info(x: length, y: length) {
+        null-selected = FilesInternal.selected-files.length == 0;
         self.target-x = x + mouse-padding;
         self.target-y = y + mouse-padding;
     }
@@ -146,12 +167,18 @@ component ContextMenu inherits PopupWindow {
     VerticalLayout {
         // Open action
         MenuButton {
-            enabled: !ContextMenuInfo.target-empty;
+            enabled: FilesInternal.selected-files.length == 1;
             height: element-height;
             text: @tr("Открыть");
             clicked => {
-                if FilesInternal.active_file.is-dir {
-                    FilesInternal.cd(FilesInternal.active_file.name);
+                // grab a first file because, button enabled with only one selected file
+                // opening the multi files is not available now
+                let selected = FilesInternal.selected-files[0];
+
+                if selected.is-dir {
+                    FilesInternal.cd(selected.name);
+                } else {
+                    FilesInternal.open_preview(selected.name);
                 }
             }
         }
@@ -160,11 +187,12 @@ component ContextMenu inherits PopupWindow {
 
         // Download action
         MenuButton {
-            enabled: FilesInternal.state == FilesStates.Normal;
+            enabled: !ContextMenuInfo.null-selected && FilesInternal.state == FilesStates.Normal;
             height: element-height;
             text: @tr("Скачать");
             clicked => {
-                FilesInternal.active-file.is-dir ? FilesInternal.download_directory(FilesInternal.active-file.name) : FilesInternal.download_file(FilesInternal.active-file.name);
+                // temporary disabled
+                // FilesInternal.active-file.is-dir ? FilesInternal.download_directory(FilesInternal.active-file.name) : FilesInternal.download_file(FilesInternal.active-file.name);
             }
         }
 
@@ -176,6 +204,7 @@ component ContextMenu inherits PopupWindow {
             clicked => { FilesInternal.upload_files() }
         }
 
+        // Upload folders
         MenuButton {
             enabled: FilesInternal.state == FilesStates.Normal;
             height: element-height;
@@ -186,21 +215,19 @@ component ContextMenu inherits PopupWindow {
         MenuSeparator {}
 
         act_rename := MenuButton {
-            enabled: !ContextMenuInfo.target-empty && FilesInternal.state == FilesStates.Normal;
+            enabled: FilesInternal.selected-files.length == 1 && FilesInternal.state == FilesStates.Normal;
             height: element-height;
             text: @tr("Переименовать");
             clicked => { rename_triggered() }
         }
 
         MenuButton {
-            enabled: FilesInternal.state == FilesStates.Normal;
+            enabled: !ContextMenuInfo.null-selected && FilesInternal.state == FilesStates.Normal;
             height: element-height;
             text: @tr("Переместить");
 
             clicked => {
-                // push is temp
-                // todo: remake active-file to selected-files
-                FilesInternal.keep-files.push(FilesInternal.active-file);
+                FilesInternal.keep-files = FilesInternal.selected-files;
                 FilesInternal.set-state(FilesStates.Replace);
             }
         }
@@ -209,10 +236,13 @@ component ContextMenu inherits PopupWindow {
 
         // Delete action
         MenuButton {
-            enabled: !ContextMenuInfo.target-empty && FilesInternal.state == FilesStates.Normal;
+            enabled: !ContextMenuInfo.null-selected && FilesInternal.state == FilesStates.Normal;
             height: element-height;
             text: @tr("Удалить");
-            clicked => { FilesInternal.active-file.is-dir ? FilesInternal.rmdir(FilesInternal.active-file.name) : FilesInternal.rmfile(FilesInternal.active-file.name); }
+            clicked => {
+                let selected = FilesInternal.selected-files[0]; // temporary: change this after addition of support multi removing 
+                selected.is-dir ? FilesInternal.rmdir(selected.name) : FilesInternal.rmfile(selected.name); 
+            }
         }
 
         // Create folder action
@@ -236,7 +266,7 @@ component ContextMenu inherits PopupWindow {
 //* ------------------- Loader ----------------- *//
 
 component LoadData {
-    in property <LoadFile> info;
+    in property <LoadInfo> info;
     private property <length> text-size: 8pt;
 
     callback cancel_load(string);
@@ -404,25 +434,34 @@ component Path {
 //* ----------------- Status bar ----------------- *//
 
 component SelectExtender {
-    private property <string> file-type: FilesInternal.active-file.is-dir 
+    private property <bool> enabled: FilesInternal.selected-files.length != 0;
+    private property <bool> multi: FilesInternal.selected-files.length > 1;
+    
+    private property <string> file-type: enabled
+        ? multi 
+        ? @tr("Файлов")
+        : FilesInternal.selected-files[0].is-dir 
         ? @tr("Каталог")
-        : @tr("Файл");
+        : @tr("Файл")
+        : ""; // empty
     
-    private property <bool> selected: FilesInternal.active-file != {};
-
-    private property <string> size: FilesInternal.active-file.size;
+    private property <string> size: enabled && !multi
+        ? FilesInternal.selected-files[0].size
+        : ""; // empty
     
-    private property <string> files-count: FilesInternal.showed-files.length < 5
-        ? @tr("{} элемента", FilesInternal.showed-files.length)
-        : @tr("{} элементов", FilesInternal.showed-files.length);
+    private property <string> counts: FilesInternal.showed-files.length < 5
+        ? @tr("{} элемента", enabled ? FilesInternal.selected-files.length : FilesInternal.showed-files.length)
+        : @tr("{} элементов", enabled ? FilesInternal.selected-files.length : FilesInternal.showed-files.length);
 
     Text {
         overflow: elide;
         vertical-alignment: center;
         font-size: 10pt;
-        text: selected
-            ? @tr("Выбрано: {} ({}) {}", FilesInternal.active-file.name, file-type, size)
-            : files-count;
+        text: enabled
+            ? multi
+            ? @tr("Выбрано: {}", counts)
+            : @tr("Выбрано: {} ({}) {}", FilesInternal.selected-files[0].name, file-type, size)
+            : counts;
     }
 }
 
@@ -520,7 +559,8 @@ component FilesWindow {
                 file-icon: file.icon;
                 name: file.name;
 
-                selected => {
+                selected_single => {
+                    FilesInternal.clear-selected();
                     FilesInternal.active-file = file;
                     root.selected(file)
                 }
@@ -528,17 +568,18 @@ component FilesWindow {
                 opened() => { 
                     if file.is-dir {
                         FilesInternal.cd(file.name);
+                    } else {
+                        FilesInternal.open_preview(file.name);
                     }
-                    // Todo: else - preview file
                 }
 
                 context-triggered => {
-                    self.selected();
+                    self.selected_single();
                     root.context-triggered(self.name, self.x + self.mouse-x + scroll.content-x, self.y + self.mouse-y + scroll.content-y);
                 }
             }
         }
-    } 
+    }
 }
 
 export component FilesServiceField inherits FieldBackground {
