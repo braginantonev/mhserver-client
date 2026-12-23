@@ -1,0 +1,101 @@
+import { FilesStates } from "../state/enums.slint"; 
+
+export enum ServerFileKind {
+    File,
+    Directory
+} 
+
+// The constant's which initialized only once. Simplify must be got from server.
+export struct ServerFileInfo {
+    name: string,
+    kind: ServerFileKind,
+    server_path: string, // the server path must include target name (filename or dirname)
+    size: string, // eye candy size
+}
+
+// The constant's which initialized only once. Simplify generated in backend with using SFI (ServerFileInfo).
+export struct UIFileInfo {
+    icon: image,
+}
+
+// The mutable properties of UI file
+export struct UIFileProperties {
+    selected: bool,
+}
+
+export struct UIFile {
+    info: ServerFileInfo,
+    ui_info: UIFileInfo,
+    properties: UIFileProperties,
+}
+
+export enum LoadKind {
+    Upload,
+    Download
+}
+
+export struct LoadInfo {
+    id: int,
+    kind: LoadKind,
+
+    filename: string,
+    progress: percent,
+
+    // We use eye candy value, not size in bytes
+    to_load: string,
+    loaded: string, 
+}
+
+export struct UIPath {
+    inner: string,
+    tree: [string]
+}
+
+export global FilesInternal {
+    out property <FilesStates> state: FilesStates.Normal;
+    out property <UIPath> path: { inner: "root", tree: ["root"] };
+    out property <[UIFile]> files;
+    out property <[LoadInfo]> load-files;
+    out property <string> available-space: "undefined"; // string, because it's not a bytes
+
+    public function set-state(new_state: FilesStates) {
+        state = new-state;
+    }
+
+    public function set-available-space(value: string) {
+        available-space = value;
+    }
+
+    // -- Backend set&getters -- //
+
+    callback back_clear_selected();
+    callback back_set_path();
+    
+    callback back_set_files();
+    callback back_get_selected_files() -> ServerFileInfo;
+    
+    callback back_set_loads();
+
+    // -- Service callbacks -- //
+
+    callback cd(srv_dir_path: string);
+    callback cd_current(dir_idx: int);
+    callback mkdir(new_name: string);
+    callback rmdir(srv_dir_path: string);
+    callback rmfile(srv_file_path: string);
+
+    // mode subjects (server file paths) to server directory
+    callback move(to_srv_dir_path: string, subjects: [ServerFileInfo]); // SFI, because slint doesn't support mapping of structs
+
+    callback rename(srv_subject_path: string, new_name: string);
+
+    callback open_preview(target: string);
+
+    callback download_directory(srv_dir_path: string);
+    callback download_file(stv_file_path: string);
+
+    callback upload_files();
+    callback upload_folders();
+
+    callback cancel_load(id: string);
+}

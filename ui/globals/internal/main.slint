@@ -1,4 +1,4 @@
-import { FilesStates } from "../state/enums.slint"; 
+import { FilesInternal } from "files.slint";
 
 export enum Services {
     Empty,
@@ -20,72 +20,9 @@ export global MainInternal {
         service-available = true;
         active-service = new-service;
         if new-service == Services.Files {
-            FilesInternal.update_list();
+            FilesInternal.back_set_loads();
         } else {
             service-available = false; // incomplete services
         }
     }
-}
-
-export struct File {
-    name: string,
-    is_dir: bool,
-    server_path: string,
-    size: string, // eye candy size
-    icon: image,
-}
-
-export struct LoadFile {
-    id: string, // slint doesn't support rust u64 type. So we use string instead 
-    is_upload: bool,
-    name: string,
-    progress: float,
-
-    // we use eye candy value, not size in bytes
-    to_load: string,
-    loaded: string, 
-}
-
-export global FilesInternal {
-    out property <FilesStates> state: FilesStates.Replace;
-    in_out property <[string]> path: ["root"];
-    in-out property <File> active-file;
-    in-out property <[File]> keep-files; // of course we need only a server paths of files, but slint doesn't support mapping in arrays
-    in-out property <[File]> showed-files;
-    in-out property <[LoadFile]> load-files;
-    in-out property <string> available-space: "undefined"; // string, because it's not a bytes
-
-    public function inactive-file() {
-        active-file = {}
-    }
-
-    public function unkeep-files() {
-        keep-files = []
-    }
-
-    public function set-state(value: FilesStates) {
-        if value == FilesStates.Normal {
-            unkeep-files();
-        }
-        state = value;
-    }
-
-    callback update_list();
-
-    callback cd(target: string);
-    callback cd_current(target: int);
-    callback mkdir(name: string);
-    callback rmdir(target: string);
-    callback rmfile(target: string);
-    callback move_here(targets: [File]);
-    callback rename(target: File, new_name: string);
-
-    callback download_directory(target: string);
-    callback download_file(target: string);
-
-    callback upload_files();
-    callback upload_folders();
-
-    callback cancel_load(string);
-    callback update_load_files();
 }
