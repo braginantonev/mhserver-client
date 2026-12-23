@@ -29,6 +29,15 @@ export struct UIFile {
     properties: UIFileProperties,
 }
 
+export struct UIFilesArrayInfo {
+    selected: int, // count of selected files
+}
+
+export struct UIFilesArray {
+    inner: [UIFile],
+    properties: UIFilesArrayInfo,
+}
+
 export enum LoadKind {
     Upload,
     Download
@@ -54,9 +63,10 @@ export struct UIPath {
 export global FilesInternal {
     out property <FilesStates> state: FilesStates.Normal;
     out property <UIPath> path: { inner: "root", tree: ["root"] };
-    out property <[UIFile]> files;
     out property <[LoadInfo]> load-files;
     out property <string> available-space: "undefined"; // string, because it's not a bytes
+
+    in-out property <UIFilesArray> files;
 
     public function set-state(new_state: FilesStates) {
         state = new-state;
@@ -72,7 +82,7 @@ export global FilesInternal {
     callback back_set_path();
     
     callback back_set_files();
-    callback back_get_selected_files() -> ServerFileInfo;
+    callback back_get_selected_files() -> [ServerFileInfo];
     
     callback back_set_loads();
 
@@ -80,7 +90,7 @@ export global FilesInternal {
 
     callback cd(srv_dir_path: string);
     callback cd_current(dir_idx: int);
-    callback mkdir(new_name: string);
+    callback mkdir(srv_where_path: string, new_name: string);
     callback rmdir(srv_dir_path: string);
     callback rmfile(srv_file_path: string);
 
@@ -89,7 +99,7 @@ export global FilesInternal {
 
     callback rename(srv_subject_path: string, new_name: string);
 
-    callback open_preview(target: string);
+    callback open_preview(stv_file_path: string);
 
     callback download_directory(srv_dir_path: string);
     callback download_file(stv_file_path: string);
