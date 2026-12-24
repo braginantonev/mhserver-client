@@ -62,18 +62,14 @@ export struct UIPath {
 
 export global FilesInternal {
     out property <FilesStates> state: FilesStates.Normal;
-    out property <UIPath> path: { inner: "root", tree: ["root"] };
-    out property <[LoadInfo]> load-files;
-    out property <string> available-space: "undefined"; // string, because it's not a bytes
-
+    
+    in-out property <UIPath> path: { inner: "root", tree: ["root"] };
+    in-out property <[LoadInfo]> load-files;
+    in-out property <string> available-space: "undefined"; // string, because it's not a bytes
     in-out property <UIFilesArray> files;
 
     public function set-state(new_state: FilesStates) {
         state = new-state;
-    }
-
-    public function set-available-space(value: string) {
-        available-space = value;
     }
 
     // -- Backend set&getters -- //

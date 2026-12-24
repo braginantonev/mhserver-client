@@ -1,5 +1,5 @@
 use {
-    crate::UpdateStatus,
+    crate::ui::UpdateStatus,
     super::ServiceError,
 };
 

@@ -1,19 +1,15 @@
 use {
-    super::{api::v3::FilesList, repository::filetypes::FileTypes, File, MainWindow, NotificationType},
     crate::{
         service::{files::loader::*, ServiceError},
-        repository::size,
-        FileIcons, FilesInternal, LoadFile, MainInternal, NotificationInfo, NotificationsInternal,
-        PreparingInternal, PreparingStates, State,
+        ui,
     },
-    slint::{ComponentHandle, Global, ModelRc, ToSharedString, VecModel, Weak},
-    std::rc::Rc,
+    slint::{ComponentHandle, ToSharedString, Weak},
     tonic::Code,
 };
 
 pub trait UiActions: TryFrom<ServiceError> {
-    fn run(self, win: MainWindow);
-    fn run_in_event_loop(self, weak_win: Weak<MainWindow>)
+    fn run(self, win: ui::MainWindow);
+    fn run_in_event_loop(self, weak_win: Weak<ui::MainWindow>)
     where
         Self: Sized + Send + 'static,
     {
@@ -29,30 +25,30 @@ pub enum PreparingActions {
 
     InvokePreparing,
 
-    ForceState(PreparingStates),
+    ForceState(ui::PreparingStates),
 }
 
 impl TryFrom<ServiceError> for PreparingActions {
     type Error = ();
     fn try_from(value: ServiceError) -> Result<Self, Self::Error> {
         match value.code().unwrap_or(Code::Ok) {
-            Code::Unauthenticated => Ok(PreparingActions::ForceState(PreparingStates::Login)),
+            Code::Unauthenticated => Ok(PreparingActions::ForceState(ui::PreparingStates::Login)),
             _ => Err(()),
         }
     }
 }
 
 impl UiActions for PreparingActions {
-    fn run(self, win: MainWindow) {
+    fn run(self, win: ui::MainWindow) {
         match self {
             PreparingActions::InvokeNextState => {
-                win.global::<State>().invoke_next();
+                win.global::<ui::State>().invoke_next();
             }
             PreparingActions::InvokePreparing => {
-                win.global::<PreparingInternal>().set_prepare_needed(true);
+                win.global::<ui::PreparingInternal>().set_prepare_needed(true);
             }
             PreparingActions::ForceState(state) => {
-                win.global::<State>().invoke_force_preparing_state(state);
+                win.global::<ui::State>().invoke_force_preparing_state(state);
             }
         }
     }
@@ -62,20 +58,20 @@ pub enum MainActions {
     ExitApp,
 
     /// Show notification with description and type
-    ShowNotification(String, String, NotificationType),
+    ShowNotification(String, String, ui::NotificationType),
 
     ServiceUnavailable,
 }
 
 impl UiActions for MainActions {
-    fn run(self, win: MainWindow) {
+    fn run(self, win: ui::MainWindow) {
         match self {
             MainActions::ExitApp => {
-                win.global::<MainInternal>().invoke_quit();
+                win.global::<ui::MainInternal>().invoke_quit();
             }
             MainActions::ShowNotification(label, desc, r#type) => {
-                win.global::<NotificationsInternal>()
-                    .invoke_push(NotificationInfo {
+                win.global::<ui::NotificationsInternal>()
+                    .invoke_push(ui::NotificationInfo {
                         id: 0, // will be override in callback
                         r#type,
                         label: label.to_shared_string(),
@@ -83,7 +79,7 @@ impl UiActions for MainActions {
                     });
             }
             MainActions::ServiceUnavailable => {
-                win.global::<MainInternal>().set_service_available(false);
+                win.global::<ui::MainInternal>().set_service_available(false);
             }
         }
     }
@@ -98,17 +94,16 @@ impl From<ServiceError> for MainActions {
             };
         }
 
-        MainActions::ShowNotification(value.label(), value.description(), NotificationType::Error)
+        MainActions::ShowNotification(value.label(), value.description(), ui::NotificationType::Error)
     }
 }
 
 pub enum FilesActions {
-    /// Update files in data service. Required the files, and server path, where is this files located.
-    UpdateFilesList(FilesList, String),
+    UpdateFilesList,
 
-    UpdateLoadFiles(Vec<(LoadID, LoadToken)>),
+    UpdateLoadFiles,
 
-    UpdateCurrentDirectory(Vec<String>),
+    UpdateCurrentDirectory,
 
     UpdateAvailableSpace(String),
 
@@ -116,49 +111,16 @@ pub enum FilesActions {
 }
 
 impl UiActions for FilesActions {
-    fn run(self, win: MainWindow) {
+    fn run(self, win: ui::MainWindow) {
         match self {
-            FilesActions::UpdateFilesList(files, from) => {
-                let icons = win.global::<FileIcons>().as_weak();
-                let mut files: Vec<File> = files
-                    .value
-                    .iter()
-                    .map(|f| File {
-                        icon: FileTypes::from(f).to_slint_image(icons.clone()),
-                        name: f.name.to_shared_string(),
-                        server_path: from.to_shared_string(),
-                        is_dir: f.is_dir,
-                        size: size::size_to_string_candy(f.size as usize).into(),
-                    })
-                    .collect();
-                files.sort_by_key(|k| !k.is_dir);
-                win.global::<FilesInternal>()
-                    .set_showed_files(ModelRc::from(Rc::new(VecModel::from(files))));
-            }
-            FilesActions::UpdateLoadFiles(files) => {
-                win.global::<FilesInternal>()
-                    .set_load_files(ModelRc::from(Rc::new(VecModel::from_iter(
-                        files.into_iter().map(|load| LoadFile {
-                            id: load.0.to_shared_string(),
-                            is_upload: load.1.info().kind() == LoadKind::Upload,
-                            name: load.1.info().target().to_shared_string(),
-                            progress: load.1.info().parts().map(|all| load.1.status().completed() as f32 / all as f32).unwrap_or(1.0),
-                            to_load: size::size_to_string_candy(load.1.info().parts().unwrap_or(0)).into(),
-                            loaded: size::size_to_string_candy(load.1.status().completed()).into(),
-                        }),
-                    ))));
-            }
-            FilesActions::UpdateCurrentDirectory(path) => {
-                if path.len() == 0 {
-                    win.global::<FilesInternal>()
-                        .set_path(ModelRc::from(Rc::new(VecModel::from_slice(&["root".to_shared_string()]))));
-                } else {
-                    win.global::<FilesInternal>()
-                        .set_path(ModelRc::from(Rc::new(VecModel::from_iter(path.into_iter().map(|s| s.to_shared_string())))));
-                }
-            }
+            FilesActions::UpdateFilesList => win.global::<ui::FilesInternal>().invoke_back_set_files(),
+            
+            FilesActions::UpdateLoadFiles => win.global::<ui::FilesInternal>().invoke_back_set_loads(),
+            
+            FilesActions::UpdateCurrentDirectory => win.global::<ui::FilesInternal>().invoke_back_set_path(),
+
             FilesActions::UpdateAvailableSpace(size) => {
-                win.global::<FilesInternal>()
+                win.global::<ui::FilesInternal>()
                     .set_available_space(size.to_shared_string());
             }
             FilesActions::NotifyLoadedFile(name, load_type) => {
@@ -166,12 +128,12 @@ impl UiActions for FilesActions {
                     LoadKind::Download => MainActions::ShowNotification(
                         "File downloaded".to_owned(),
                         name,
-                        NotificationType::Download,
+                        ui::NotificationType::Download,
                     ),
                     LoadKind::Upload => MainActions::ShowNotification(
                         "File uploaded".to_owned(),
                         name,
-                        NotificationType::Upload,
+                        ui::NotificationType::Upload,
                     ),
                 }
                 .run(win);
@@ -194,7 +156,7 @@ pub enum AnyActions {
 }
 
 impl UiActions for AnyActions {
-    fn run(self, win: MainWindow) {
+    fn run(self, win: ui::MainWindow) {
         match self {
             AnyActions::Preparing(preparing_actions) => preparing_actions.run(win),
             AnyActions::Main(main_actions) => main_actions.run(win),

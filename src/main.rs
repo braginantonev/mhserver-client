@@ -3,12 +3,13 @@
 mod actions;
 mod app;
 mod config;
-mod override_slint;
 mod repository;
 mod service;
 mod interceptors;
 
-slint::include_modules!();
+pub mod ui {
+    slint::include_modules!();
+}
 
 pub mod api {
     pub mod v3 {
