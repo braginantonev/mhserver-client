@@ -1,10 +1,13 @@
 use {
     crate::{
-        service::{files::loader::*, ServiceError},
-        ui,
-    },
-    slint::{ComponentHandle, ToSharedString, Weak},
-    tonic::Code,
+        api::v3 as api, repository::{
+            filetypes::FileTypes, size::size_to_string_candy,
+        }, service::{
+            ServiceError, files::{
+                loader::{LoadID, LoadKind, LoadToken}, path::ServerPath,
+            },
+        }, ui,
+    }, slint::{ComponentHandle, Global, ModelRc, VecModel, ToSharedString, Weak}, tonic::Code, std::rc::Rc,
 };
 
 pub trait UiActions: TryFrom<ServiceError> {
@@ -98,12 +101,29 @@ impl From<ServiceError> for MainActions {
     }
 }
 
+type Loads = Vec<(LoadID, LoadToken)>;
+
+impl From<&api::FileInfo> for ui::ServerFileKind {
+    fn from(value: &api::FileInfo) -> Self {
+        if value.is_dir { ui::ServerFileKind::Directory } else { ui::ServerFileKind::File }
+    }
+}
+
+impl From<LoadKind> for ui::LoadKind {
+    fn from(value: LoadKind) -> Self {
+        match value {
+            LoadKind::Download => ui::LoadKind::Download,
+            LoadKind::Upload => ui::LoadKind::Upload,
+        }
+    }
+}
+
 pub enum FilesActions {
-    UpdateFilesList,
+    UpdateCurrentDirFiles(ServerPath, api::FilesList),
 
-    UpdateLoadFiles,
+    UpdateLoads(Loads),
 
-    UpdateCurrentDirectory,
+    UpdateCurrentDirPath(ServerPath),
 
     UpdateAvailableSpace(String),
 
@@ -113,11 +133,58 @@ pub enum FilesActions {
 impl UiActions for FilesActions {
     fn run(self, win: ui::MainWindow) {
         match self {
-            FilesActions::UpdateFilesList => win.global::<ui::FilesInternal>().invoke_back_set_files(),
+            FilesActions::UpdateCurrentDirFiles(from, files) => {
+                let icons = win.global::<ui::FileIcons>().as_weak();
+                let files = if from.is_root() { files } else { files.with_back_owned() };
+                let from_str: String = from.into();
+
+                let files = files.value.into_iter()
+                    .map(|f | ui::UIFile {
+                        ui_info: ui::UIFileInfo {
+                            icon: FileTypes::from(&f).to_slint_image(icons.clone()),
+                        },
+                        info: ui::ServerFileInfo {
+                            kind: ui::ServerFileKind::from(&f),
+                            name: f.name.into(),
+                            server_path: from_str.clone().into(), // todo: replace to array properties or remove нахуй
+                            size: size_to_string_candy(f.size as usize).into(),
+                        },
+                        properties: ui::UIFileProperties {
+                            selected: false,
+                        }
+                    });
+
+                win.global::<ui::FilesInternal>().set_files(ui::UIFilesArray {
+                    inner: ModelRc::from(Rc::new(VecModel::from_iter(files))),
+                    properties: ui::UIFilesArrayInfo {
+                        selected: 0,
+                    }
+                });
+            },
             
-            FilesActions::UpdateLoadFiles => win.global::<ui::FilesInternal>().invoke_back_set_loads(),
+            FilesActions::UpdateLoads(loads) => {
+                win.global::<ui::FilesInternal>()
+                    .set_load_files(ModelRc::from(Rc::new(VecModel::from_iter(
+                        loads.into_iter().map(|load| ui::LoadInfo {
+                            id: load.0 as i32,
+                            kind: ui::LoadKind::from(load.1.info().kind()),
+                            filename: load.1.info().target().into(),
+                            progress: load.1.info().parts().map(|all| load.1.status().completed() as f32 / all as f32).unwrap_or(1.0),
+                            to_load: size_to_string_candy(load.1.info().parts().unwrap_or(0)).into(),
+                            loaded: size_to_string_candy(load.1.status().completed()).into(),
+                        }),
+                    ))));
+            },
             
-            FilesActions::UpdateCurrentDirectory => win.global::<ui::FilesInternal>().invoke_back_set_path(),
+            FilesActions::UpdateCurrentDirPath(path) => {
+                win.global::<ui::FilesInternal>().set_path(ui::UIPath {
+                    inner: path.to_string().into(),
+                    tree: ModelRc::from(Rc::new(VecModel::from_iter(Into::<Vec<String>>::into(path)
+                        .into_iter()
+                        .map(|dir| dir.into())
+                    )))
+                });
+            },
 
             FilesActions::UpdateAvailableSpace(size) => {
                 win.global::<ui::FilesInternal>()

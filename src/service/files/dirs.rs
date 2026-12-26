@@ -30,7 +30,11 @@ pub struct Directory {
 impl Directory {
     /// Recursive read directory, while new directories will not be founded.
     /// Return directory with another dirs and files, without name and os path.
-    pub fn from_recursive(path: &Path) -> Self {
+    pub fn from_recursive<P>(path: P) -> Self
+    where
+        P: AsRef<Path>
+    {
+        let path = path.as_ref();
         let mut result = Self::empty();
         result.name = path
             .file_name()

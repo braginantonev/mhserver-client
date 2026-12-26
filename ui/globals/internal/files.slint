@@ -93,9 +93,15 @@ export global FilesInternal {
 
     public function upload(targets-kind: ServerFileKind) {
         if targets-kind == ServerFileKind.File {
-            upload_files(RFDApi.pick-files([]));
+            let files: [string] = RFDApi.pick-files([]);
+            if files.length != 0 {
+                upload_files(files);
+            }
         } else if targets-kind == ServerFileKind.Directory {
-            upload_dirs(RFDApi.pick-dirs())
+            let dirs: [string] = RFDApi.pick-dirs();
+            if dirs.length != 0 {
+                upload_dirs(dirs);
+            }
         }
     }
 

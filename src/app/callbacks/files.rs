@@ -15,17 +15,20 @@ use {
             pools::JoinHandlePool,
             size::size_to_string_candy,
         },
-        FilesInternal,
-        NotificationType,
+        ui::{FilesInternal, NotificationType, UIFile, ServerFileKind},
     },
-    slint::{ComponentHandle, Model, VecModel, SharedString},
-    std::sync::Arc,
+    slint::{ComponentHandle, Model, VecModel, SharedString, Global},
+    std::{
+        sync::Arc,
+    },
 };
 
 impl Application {
     pub async fn init_files_service(&self, service: Arc<FileManager>) {
         let internal = self.ui_window.global::<FilesInternal>();
+        let weak_internal = internal.as_weak();
         let win = self.ui_window.as_weak();
+
         let max_parallel_loads = self.cfg.read().await.max_parallel_loads();
 
         let files_handles_pool = Arc::new(JoinHandlePool::with_capacity(100));
@@ -47,7 +50,28 @@ impl Application {
             }
         });
 
-        internal.on_update_list({
+        internal.on_clear_selected_files({
+            let internal = weak_internal.clone();
+
+            move || {
+                let internal = internal.upgrade().unwrap();
+                let mut array = internal.get_files();
+
+                if let Some(inner) = array.inner.as_any().downcast_ref::<VecModel<crate::ui::UIFile>>() {
+                    for i in 0..inner.row_count() {
+                        if let Some(mut file) = inner.row_data(i) {
+                            file.properties.selected = false;
+                            inner.set_row_data(i, file);
+                        } 
+                    }
+
+                    array.properties.selected = 0;
+                    internal.set_files(array);
+                }
+            }
+        });
+
+        internal.on_update_current_files({
             let win = win.clone();
             let chan = self.chan.clone();
             let service = service.clone();
@@ -61,11 +85,10 @@ impl Application {
                     let client = FilesServiceClient::new(chan.read().await.as_ref().unwrap().intercepted());
 
                     let current_dir = service.current_dir().await;
-                    let current_dir_str = current_dir.to_string();
-                    let files = service.get_and_store_files(client.clone(), Some(current_dir)).await;
+                    let files = service.get_and_store_files(client.clone(), Some(current_dir.clone())).await;
 
                     match files {
-                        Ok(res) => FilesActions::UpdateFilesList(res, current_dir_str).run_in_event_loop(win.clone()),
+                        Ok(res) => FilesActions::UpdateCurrentDirFiles(current_dir, res).run_in_event_loop(win.clone()),
                         Err(err) => return AnyActions::from(err).run_in_event_loop(win), // actions because, user can be unauthorized
                     };
 
@@ -96,15 +119,13 @@ impl Application {
                     } else {
                         service.prev(client).await
                     } {
-                        Ok(files) => FilesActions::UpdateFilesList(
-                            files,
-                            service.current_dir().await.into(),
-                        )
-                        .run_in_event_loop(win.clone()),
-                        Err(err) => AnyActions::from(err).run_in_event_loop(win.clone()),
+                        Ok(files) => {
+                            let current_dir = service.current_dir().await;
+                            FilesActions::UpdateCurrentDirFiles(current_dir.clone(), files).run_in_event_loop(win.clone());
+                            FilesActions::UpdateCurrentDirPath(current_dir).run_in_event_loop(win);
+                        },
+                        Err(err) => AnyActions::from(err).run_in_event_loop(win),
                     };
-                    FilesActions::UpdateCurrentDirectory(service.current_dir().await.into())
-                        .run_in_event_loop(win);
                 });
             }
         });
@@ -130,15 +151,12 @@ impl Application {
                     }
 
                     let target = ServerPath::new(Into::<Vec<String>>::into(from).into_iter().take(id + 1).collect());
-                    let to = target.to_string();
                     match service.cd(client, target.clone()).await {
                         Ok(files) => {
-                            FilesActions::UpdateFilesList(files, to).run_in_event_loop(win.clone());
-                            FilesActions::UpdateCurrentDirectory(target.into()).run_in_event_loop(win);
+                            FilesActions::UpdateCurrentDirFiles(target.clone(), files).run_in_event_loop(win.clone());
+                            FilesActions::UpdateCurrentDirPath(target).run_in_event_loop(win);
                         },
-                        Err(err) => {
-                            AnyActions::from(err).run_in_event_loop(win);
-                        }
+                        Err(err) => AnyActions::from(err).run_in_event_loop(win),
                     }
                 });
             }
@@ -149,47 +167,45 @@ impl Application {
             let chan = self.chan.clone();
             let service = service.clone();
 
-            move |dir_name| {
+            move |from, dir_name| {
                 let win = win.clone();
                 let service = service.clone();
                 let chan = chan.clone();
 
                 tokio::spawn(async move {
                     let client = FilesServiceClient::new(chan.read().await.as_ref().unwrap().intercepted());
-                    let current_dir = service.current_dir().await;
-                    let target = current_dir.clone().with(&dir_name);
+                    let target_master = ServerPath::from(from.as_str());
+                    let target = target_master.clone().with(&dir_name);
 
                     match service.make_dir(client, target).await {
-                        Ok(_) => {
-                            FilesActions::UpdateFilesList(service.cached_files().await, current_dir.into())
-                                .run_in_event_loop(win);
-                        }
+                        Ok(_) => FilesActions::UpdateCurrentDirFiles(target_master, service.cached_files().await).run_in_event_loop(win),
                         Err(err) => AnyActions::from(err).run_in_event_loop(win),
                     };
                 });
             }
         });
 
-        internal.on_rmdir({
+        internal.on_remove({
             let win = win.clone();
             let chan = self.chan.clone();
             let service = service.clone();
 
-            move |dir_name| {
+            move |target| {
                 let win = win.clone();
                 let service = service.clone();
                 let chan = chan.clone();
 
                 tokio::spawn(async move {
+                    let target_path = ServerPath::from(target.server_path.as_str());
                     let client = FilesServiceClient::new(chan.read().await.as_ref().unwrap().intercepted());
-                    let current_dir = service.current_dir().await;
-                    let target = current_dir.clone().with(&dir_name);
 
-                    match service.remove_dir(client, target).await {
-                        Ok(_) => {
-                            FilesActions::UpdateFilesList(service.cached_files().await, current_dir.into())
-                                .run_in_event_loop(win);
-                        }
+                    let result = match target.kind {
+                        ServerFileKind::File => service.remove_file(client, target_path).await,
+                        ServerFileKind::Directory => service.remove_dir(client, target_path).await,
+                    };
+
+                    match result {
+                        Ok(_) => FilesActions::UpdateCurrentDirFiles(service.current_dir().await, service.cached_files().await).run_in_event_loop(win),
                         Err(err) => AnyActions::from(err).run_in_event_loop(win),
                     };
                 });
@@ -202,25 +218,29 @@ impl Application {
             let handles_pool = files_handles_pool.clone();
             let semaphore = load_sem.clone();
 
-            move || {
+            move |os_paths| {
+                let os_paths = os_paths
+                    .as_any()
+                    .downcast_ref::<VecModel<SharedString>>();
+
+                if os_paths.is_none() {
+                    return;
+                }
+
+                let files: Vec<String> = os_paths
+                    .unwrap()
+                    .iter()
+                    .map(|p| p.into())
+                    .collect();
+
                 let service = service.clone();
                 let chan = chan.clone();
                 let handles_pool = handles_pool.clone();
                 let semaphore = semaphore.clone();
 
                 tokio::spawn(async move {
-                    let client = FilesServiceClient::new(chan.read().await.as_ref().unwrap().intercepted());
                     let current_dir = service.current_dir().await;
-
-                    let files = rfd::AsyncFileDialog::new()
-                        .set_directory("~")
-                        .pick_files()
-                        .await;
-
-                    let files = match files {
-                        Some(v) => v,
-                        None => return,
-                    };
+                    let client = FilesServiceClient::new(chan.read().await.as_ref().unwrap().intercepted());
 
                     for f in files {
                         if semaphore.send(()).await.is_err() {
@@ -231,23 +251,37 @@ impl Application {
                         let service = service.clone();
                         let client = client.clone();
                         let current_dir = current_dir.clone();
-                        
+                            
                         handles_pool.push_future(async move {
-                            service.upload_file(client, Some(current_dir), f.path().to_path_buf()).await
+                            service.upload_file(client, Some(current_dir), f).await
                         }).await;
                     }
                 });
             }
         });
 
-        internal.on_upload_folders({
+        internal.on_upload_dirs({
             let win = win.clone();
             let chan = self.chan.clone();
             let service = service.clone();
             let handles_pool = files_handles_pool.clone();
             let semaphore = load_sem.clone();
 
-            move || {
+            move |os_paths| {
+                let dirs = os_paths
+                    .as_any()
+                    .downcast_ref::<VecModel<SharedString>>();
+                
+                if dirs.is_none() {
+                    return;
+                }
+
+                let dirs: Vec<String> = dirs
+                    .unwrap()
+                    .iter()
+                    .map(|d| d.into())
+                    .collect();
+
                 let win = win.clone();
                 let service = service.clone();
                 let chan = chan.clone();
@@ -255,28 +289,16 @@ impl Application {
                 let semaphore = semaphore.clone();
 
                 tokio::spawn(async move {
-                    let client = FilesServiceClient::new(chan.read().await.as_ref().unwrap().intercepted());
                     let current_dir = service.current_dir().await;
-
-                    let dirs = rfd::AsyncFileDialog::new()
-                        .set_directory("~")
-                        .pick_folders()
-                        .await;
-
-                    let dirs = match dirs {
-                        Some(v) => v,
-                        None => return,
-                    };
+                    let client = FilesServiceClient::new(chan.read().await.as_ref().unwrap().intercepted());                    
 
                     for dir in dirs {
-                        let mut files = Directory::from_recursive(dir.path()).read();
+                        let mut files = Directory::from_recursive(dir).read();
                         while let Some(files) = files.recv().await {
-                            if let Err(err) = service
-                                .make_dir(
-                                    client.clone(),
-                                    current_dir.clone().with(&files.0.to_string()),
-                                ).await
-                            {
+                            if let Err(err) = service.make_dir(
+                                client.clone(),
+                                current_dir.clone().with(&files.0.to_string()),
+                            ).await {
                                 AnyActions::from(err).run_in_event_loop(win.clone());
                                 continue;
                             };
@@ -327,7 +349,7 @@ impl Application {
             }
         });
 
-        internal.on_download_directory({
+        internal.on_download_dir({
             let win = win.clone();
             let chan = self.chan.clone();
             let service = service.clone();
@@ -385,113 +407,89 @@ impl Application {
             }
         });
 
-        internal.on_rmfile({
-            let win = win.clone();
-            let chan = self.chan.clone();
-            let service = service.clone();
-
-            move |target| {
-                let win = win.clone();
-                let chan = chan.clone();
-                let service = service.clone();
-
-                tokio::spawn(async move {
-                    let client = FilesServiceClient::new(chan.read().await.as_ref().unwrap().intercepted());
-                    let current_dir = service.current_dir().await;
-                    let target = current_dir.clone().with(&target);
-
-                    match service.remove_file(client, target).await {
-                        Ok(_) => {
-                            FilesActions::UpdateFilesList(service.cached_files().await, current_dir.into()).run_in_event_loop(win);
-                        },
-                        Err(err) => AnyActions::from(err).run_in_event_loop(win),
-                    }
-                });
-            }
-        });
-
         internal.on_rename({
             let win = win.clone();
             let chan = self.chan.clone();
             let service = service.clone(); 
 
-            move |file, name| {
+            move |target, new_name| {
                 let win = win.clone();
-
-                if file.name == name {
-                    return MainActions::ShowNotification("New name is same with old".to_owned(), "New name must be different".to_owned(), NotificationType::Error)
-                        .run_in_event_loop(win);
-                }
-
                 let chan = chan.clone();
                 let service = service.clone();
 
                 tokio::spawn(async move {
-                    let client = FilesServiceClient::new(chan.read().await.as_ref().unwrap().intercepted());
-                    let current_dir = service.current_dir().await;
-                    let target = current_dir.clone().with(&file.name);
+                    let target_path = ServerPath::from(target.server_path.as_str());
 
-                    let res = if file.is_dir {
-                        service.rename_dir(client, target, &name).await
-                    } else {
-                        service.rename_file(client, target, &name).await
+                    if target_path.is_root() {
+                        return MainActions::ShowNotification("Cant rename root dir".to_owned(), String::new(), NotificationType::Error)
+                            .run_in_event_loop(win);
+                    }
+
+                    if target_path.last().unwrap().as_str() == new_name.as_str() {
+                        return MainActions::ShowNotification("New name is same with old".to_owned(), "New name must be different".to_owned(), NotificationType::Error)
+                        .run_in_event_loop(win);
+                    }
+
+                    let client = FilesServiceClient::new(chan.read().await.as_ref().unwrap().intercepted());
+
+                    let result = match target.kind {
+                        ServerFileKind::File => service.rename_file(client, target_path, new_name.as_str()).await,
+                        ServerFileKind::Directory => service.rename_dir(client, target_path, new_name.as_str()).await,
                     };
 
-                    match res {
-                        Ok(_) => { FilesActions::UpdateFilesList(service.cached_files().await, service.current_dir().await.into()).run_in_event_loop(win); },
-                        Err(err) => { AnyActions::from(err).run_in_event_loop(win); },
+                    match result {
+                        Ok(_) => FilesActions::UpdateCurrentDirFiles(service.current_dir().await, service.cached_files().await).run_in_event_loop(win),
+                        Err(err) => AnyActions::from(err).run_in_event_loop(win),
                     };
                 });
             }
         });
 
-        internal.on_move_here({
+        internal.on_move({
             let win = win.clone();
             let chan = self.chan.clone();
             let service = service.clone();
 
-            move |files| {
+            move |to, subjects| {
                 let win = win.clone();
                 let chan = chan.clone();
                 let service = service.clone();
 
-                let files: Vec<(bool, SharedString, SharedString)> = files
+                let subjects: Vec<(ServerFileKind, SharedString, SharedString)> = subjects
                     .as_any()
-                    .downcast_ref::<VecModel<crate::File>>()
+                    .downcast_ref::<VecModel<UIFile>>()
                     .unwrap()
                     .iter()
-                    .map(|f| (f.is_dir, f.name, f.server_path))
+                    .map(|f| (f.info.kind, f.info.name, f.info.server_path))
                     .collect();
 
                 tokio::spawn(async move {
-                    let target_dir = service.current_dir().await;
-                    let client = FilesServiceClient::new(chan.read().await.as_ref().unwrap().intercepted());
-
                     // Because in the UI we can keep files to replace only in only one directory, so we doesn't check masters for all files.
                     // Change this if expression was changed!
-                    if ServerPath::from(files[0].2.as_str()) == target_dir {
+                    if subjects[0].2 == to {
                         return MainActions::ShowNotification("Replace files in same place".to_owned(), "Please, choice another dir".to_owned(), NotificationType::Info).run_in_event_loop(win);
                     }
 
-                    for f in files.iter().map(|f| (f.0, f.1.as_str(), ServerPath::from(f.2.as_str()))) {
-                        let subject = f.2.with(f.1);
-                        let target = target_dir.clone().with(f.1);
+                    let to = ServerPath::from(to.as_str());
+                    let client = FilesServiceClient::new(chan.read().await.as_ref().unwrap().intercepted());
 
-                        let response = if f.0 {
-                            service.replace_dir(client.clone(), subject, target).await
+                    for s in subjects.into_iter().map(|s| (s.0, s.1, ServerPath::from(s.2.as_str()))) {
+                        let target = to.clone().with(s.1.as_str());
+                        let response = if s.0 == ServerFileKind::Directory {
+                            service.replace_dir(client.clone(), s.2, target).await
                         } else {
-                            service.replace_file(client.clone(), subject, target).await
+                            service.replace_file(client.clone(), s.2, target).await
                         };
 
                         if let Err(err) = response {
                             AnyActions::from(err).run_in_event_loop(win.clone());
-                        }   
+                        }
                     }
 
                     let current_dir = service.current_dir().await;
-                    if current_dir == target_dir {
+                    if current_dir == to {
                         match service.get_and_store_files(client, Some(current_dir.clone())).await {
-                            Ok(files) => FilesActions::UpdateFilesList(files, current_dir.into()).run_in_event_loop(win),
+                            Ok(files) => FilesActions::UpdateCurrentDirFiles(current_dir, files).run_in_event_loop(win),
                             Err(err) => AnyActions::from(err).run_in_event_loop(win.clone()),
                         }
                     }
@@ -507,17 +505,18 @@ impl Application {
                 tokio::spawn(async move {
                     service
                         .loader()
-                        .cancel_load(id.parse().unwrap()) // I guarantee the string is u64
+                        .cancel_load(id as usize) // I guarantee the string is u64
                         .await;
                 });
             }
         });
 
-        internal.on_update_load_files({
+        internal.on_update_loads({
             let win = win.clone();
             let service = service.clone();
 
-            FilesActions::UpdateLoadFiles(vec![]).run_in_event_loop(win.clone()); // set default value
+            // set default value
+            FilesActions::UpdateLoads(Vec::new()).run_in_event_loop(win.clone());
 
             move || {
                 let win = win.clone();
@@ -527,7 +526,7 @@ impl Application {
                     let complete = service.loader().drain_ended().await;
                     let load_files = service.loader().get_active().await;
 
-                    FilesActions::UpdateLoadFiles(load_files).run_in_event_loop(win.clone());
+                    FilesActions::UpdateLoads(load_files).run_in_event_loop(win.clone());
 
                     // Show downloaded files
                     complete.into_iter().for_each(|load| {

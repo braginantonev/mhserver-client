@@ -33,6 +33,11 @@ impl FilesList {
         }
     }
 
+    pub fn with_back_owned(mut self) -> Self {
+        self.value.push(self.back_dir());
+        self
+    }
+
     /// Return yourself but with back dir in start of vec
     pub fn with_back(&self) -> Self {
         let mut res = Vec::with_capacity(self.value.len() + 1);
@@ -369,14 +374,17 @@ impl FileManager {
     }
 
     /// Save file to the server. That function return JoinHandle with error, if he exist
-    pub async fn upload_file(
+    pub async fn upload_file<P>(
         &self,
         mut client: Client,
         to: Option<path::ServerPath>,
-        os_file_path: PathBuf,
-    ) -> Result<(), ServiceError> {
+        os_file_path: P,
+    ) -> Result<(), ServiceError> 
+    where
+        P: AsRef<std::path::Path>
+    {
         let upload_to: String = to.unwrap_or(self.dirs_head.read().await.path()).into();
-        let filename = os_file_path.file_name().unwrap().display().to_string();
+        let filename = os_file_path.as_ref().file_name().unwrap().display().to_string();
 
         if !path::dirpath_is_correct(&upload_to) {
             return Err(ServiceError::new("Bad directory syntax", None, None));
@@ -386,7 +394,7 @@ impl FileManager {
             return Err(ServiceError::new("Bad filename syntax", None, None));
         }
 
-        let file = match File::open(os_file_path.clone()) {
+        let file = match File::open(os_file_path.as_ref()) {
             Ok(f) => Arc::new(f),
             Err(err) => {
                 return Err(ServiceError::new(
@@ -408,7 +416,7 @@ impl FileManager {
             }
         };
 
-        let (load_id, load_token) = self.loader.add(loader::LoadInfo::new(loader::LoadKind::Upload, os_file_path.display().to_string(), Some(file_meta.len() as usize))).await;
+        let (load_id, load_token) = self.loader.add(loader::LoadInfo::new(loader::LoadKind::Upload, os_file_path.as_ref().display().to_string(), Some(file_meta.len() as usize))).await;
 
         if file_meta.len() == 0 {
             return Err(ServiceError::new("Attempt to save empty file", None, None))
