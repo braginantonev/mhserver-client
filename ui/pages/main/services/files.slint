@@ -99,10 +99,11 @@ component FileCeil {
     if touch.has-hover || selected : Rectangle {
         width: parent.width + hover-add-width;
         height: parent.height + hover-add-width;
+        opacity: 20%;
         background: selected ? ColorSettings.active-color : ColorSettings.button-hover-color;
         border-color: red;
         border-width: selected ? 2px : 0;
-        border-radius: 20px;
+        border-radius: 15px;
     }
 
     VerticalLayout {
