@@ -20,7 +20,7 @@ export global MainInternal {
         service-available = true;
         active-service = new-service;
         if new-service == Services.Files {
-            FilesInternal.back_set_loads();
+            FilesInternal.update_current_files();
         } else {
             service-available = false; // incomplete services
         }

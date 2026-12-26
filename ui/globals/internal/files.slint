@@ -1,4 +1,5 @@
 import { FilesStates } from "../state/enums.slint"; 
+import { RFDApi } from "../apis.slint";
 
 export enum ServerFileKind {
     File,
@@ -60,6 +61,11 @@ export struct UIPath {
     tree: [string]
 }
 
+export struct Target {
+    server_path: string,
+    kind: ServerFileKind,
+}
+
 export global FilesInternal {
     out property <FilesStates> state: FilesStates.Normal;
     
@@ -72,36 +78,47 @@ export global FilesInternal {
         state = new-state;
     }
 
-    // -- Backend set&getters -- //
+    callback clear_selected_files();
+    pure callback get_selected_files() -> [ServerFileInfo];
 
-    callback back_clear_selected();
-    callback back_set_path();
-    
-    callback back_set_files();
-    callback back_get_selected_files() -> [ServerFileInfo];
-    
-    callback back_set_loads();
+    // -- UI callbacks adaptors -- //
+
+    public pure function download(target: Target) {
+        if target.kind == ServerFileKind.File {
+            download_file(target.server-path);
+        } else if target.kind == ServerFileKind.Directory {
+            download_dir(target.server-path);
+        }
+    }
+
+    public function upload(targets-kind: ServerFileKind) {
+        if targets-kind == ServerFileKind.File {
+            upload_files(RFDApi.pick-files([]));
+        } else if targets-kind == ServerFileKind.Directory {
+            upload_dirs(RFDApi.pick-dirs())
+        }
+    }
 
     // -- Service callbacks -- //
 
+    callback update_current_files();
+
     callback cd(srv_dir_path: string);
     callback cd_current(dir_idx: int);
-    callback mkdir(srv_where_path: string, new_name: string);
-    callback rmdir(srv_dir_path: string);
-    callback rmfile(srv_file_path: string);
 
-    // mode subjects (server file paths) to server directory
+    callback mkdir(srv_from_path: string, new_name: string);
+
+    pure callback open_preview(Target);
+    callback remove(Target);
     callback move(to_srv_dir_path: string, subjects: [ServerFileInfo]); // SFI, because slint doesn't support mapping of structs
+    callback rename(Target, new_name: string);
 
-    callback rename(srv_subject_path: string, new_name: string);
+    pure callback download_dir(srv_dir_path: string);
+    pure callback download_file(srv_file_path: string);
 
-    callback open_preview(stv_file_path: string);
+    callback upload_files(os_paths: [string]);
+    callback upload_dirs(os_paths: [string]);
 
-    callback download_directory(srv_dir_path: string);
-    callback download_file(stv_file_path: string);
-
-    callback upload_files();
-    callback upload_folders();
-
-    callback cancel_load(id: string);
+    callback update_loads();
+    callback cancel_load(id: int);
 }

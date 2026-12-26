@@ -158,12 +158,15 @@ component ContextMenu inherits PopupWindow {
             clicked => {
                 // grab a first file because, button enabled with only one selected file
                 // opening the multi files is not available now
-                let selected = FilesInternal.back_get_selected_files()[0];
+                let selected = FilesInternal.get_selected_files()[0];
 
                 if selected.kind == ServerFileKind.Directory {
                     FilesInternal.cd(selected.name);
                 } else if selected.kind == ServerFileKind.File { // else if, because I can add more kinds in the future
-                    FilesInternal.open_preview(selected.name);
+                    FilesInternal.open_preview({
+                        server-path: selected.server-path,
+                        kind: selected.kind,
+                    });
                 }
             }
         }
@@ -186,7 +189,7 @@ component ContextMenu inherits PopupWindow {
             enabled: FilesInternal.state == FilesStates.Normal;
             height: element-height;
             text: @tr("Загрузить файлы");
-            clicked => { FilesInternal.upload_files() }
+            clicked => { FilesInternal.upload(ServerFileKind.File) }
         }
 
         // Upload folders
@@ -194,7 +197,7 @@ component ContextMenu inherits PopupWindow {
             enabled: FilesInternal.state == FilesStates.Normal;
             height: element-height;
             text: @tr("Загрузить папки");
-            clicked => { FilesInternal.upload_folders() }
+            clicked => { FilesInternal.upload(ServerFileKind.Directory) }
         }
 
         MenuSeparator {}
@@ -252,7 +255,7 @@ component LoadData {
     in property <LoadInfo> info; // check to replace info to load idx
     private property <length> text-size: 8pt;
 
-    callback cancel_load(string);
+    callback cancel_load(int);
 
     HorizontalLayout {
         spacing: 10px;
@@ -365,7 +368,7 @@ component Loader {
     upd_timer := Timer {
         interval: FilesSettings.loader-update-interval;
         triggered => {
-            FilesInternal.back_set_loads()
+            FilesInternal.update_loads();
         }
     }
 
@@ -492,7 +495,7 @@ component ReplaceRow inherits HorizontalLayout {
         text: @tr("Подтвердить");
 
         clicked => { 
-            FilesInternal.move(FilesInternal.path.inner, FilesInternal.back_get_selected_files());
+            FilesInternal.move(FilesInternal.path.inner, FilesInternal.get_selected_files());
             FilesInternal.set-state(FilesStates.Normal);
         }
     }
@@ -545,7 +548,7 @@ component FilesWindow {
                 selected: file.properties.selected;
 
                 selected_single => {
-                    FilesInternal.back_clear_selected();
+                    FilesInternal.clear_selected_files();
                     FilesInternal.files.inner[i].properties.selected = true;
                     root.selected(file)
                 }
@@ -559,7 +562,10 @@ component FilesWindow {
                     if file.info.kind == ServerFileKind.Directory {
                         FilesInternal.cd(file.info.name);
                     } else {
-                        FilesInternal.open_preview(file.info.server-path);
+                        FilesInternal.open_preview({
+                            server_path: file.info.server-path,
+                            kind: file.info.kind,
+                        });
                     }
                 }
 
@@ -582,7 +588,7 @@ export component FilesServiceField inherits FieldBackground {
         height: parent.height;
         
         clicked => {
-            FilesInternal.back_clear_selected();
+            FilesInternal.clear_selected_files();
         }
 
         pointer-event(event) => {
@@ -639,7 +645,10 @@ export component FilesServiceField inherits FieldBackground {
             if InputSettings.input-action == InputAction.MakeDirectory {
                 FilesInternal.mkdir(FilesInternal.path.inner, name);
             } else if InputSettings.input-action == InputAction.Rename {
-                FilesInternal.rename(last-selected.info.server-path, name);
+                FilesInternal.rename({
+                    server_path: last-selected.info.server-path,
+                    kind: last-selected.info.kind,
+                }, name);
             }
         }
     }

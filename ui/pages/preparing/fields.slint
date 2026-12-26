@@ -42,7 +42,7 @@ component CertPicker {
             icon: Assets.files-icon;
             colorize-icon: true;
             clicked => {
-                edit.text = RFDApi.pick-file();
+                edit.text = RFDApi.pick-file(["pem"]);
             }   
         }
     }
