@@ -34,6 +34,8 @@ impl FilesList {
 
     pub fn with_back_owned(mut self) -> Self {
         self.value.push(self.back_dir());
+        let last = self.value.len()-1;
+        self.value.swap(last, 0);
         self
     }
 
@@ -79,10 +81,6 @@ impl ActiveDirectory {
         &mut self.path
     }
 
-    pub fn path_string(&self) -> String {
-        self.path.to_string()
-    }
-
     pub fn files(&self) -> FilesList {
         self.files.clone()
     }
@@ -126,12 +124,7 @@ impl FileManager {
 
     /// Get a cached files list
     pub async fn cached_files(&self) -> FilesList {
-        let lock = self.dirs_head.read().await;
-        if lock.path_string() != "/" {
-            lock.files().with_back()
-        } else {
-            lock.files().clone()
-        }
+        self.dirs_head.read().await.files()
     }
 
     /// Go to next folder, and return files list
@@ -337,14 +330,9 @@ impl FileManager {
         from: Option<path::ServerPath>
     ) -> Result<FilesList, ServiceError> {
         let from = from.unwrap_or(self.dirs_head.read().await.path());
-        let from_root = from.count() != 0;
 
-        let mut files = self.get_files_from(client, from).await?;
+        let files = self.get_files_from(client, from).await?;
         self.dirs_head.write().await.set_files(files.clone());
-
-        if from_root {
-            files = files.with_back();
-        }
 
         Ok(files)
     }
