@@ -1,6 +1,7 @@
 use {
     crate::{
-        NotificationType, OS, PreparingInternal, PreparingSettings, PreparingStates, UpdateStatus, actions::{MainActions::self, PreparingActions, UiActions}, app::{
+        ui::{NotificationType, OS, PreparingInternal, PreparingSettings, PreparingStates, UpdateStatus}, 
+        actions::{MainActions::self, PreparingActions, UiActions}, app::{
             Application, di::build_intercepted_channel, transport::{Channel, init_tls_config}
         }, config::app::save_pem_cert, service::{
             auth::extend::is_jwt_expired, preparing,

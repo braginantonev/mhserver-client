@@ -1,5 +1,5 @@
 use {
-    crate::{api::v3::FileInfo, FileIcons},
+    crate::{api::v3::FileInfo, ui::FileIcons},
     slint::Weak,
 };
 

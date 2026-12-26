@@ -4,7 +4,7 @@ mod di;
 mod transport;
 
 use {
-    crate::{MainWindow, config::app::ApplicationConfig}, errors::ApplicationError, slint::ComponentHandle, std::sync::Arc, tokio::sync::{Mutex, RwLock}, tonic::transport::ClientTlsConfig,
+    crate::{ui::MainWindow, config::app::ApplicationConfig}, errors::ApplicationError, slint::ComponentHandle, std::sync::Arc, tokio::sync::{Mutex, RwLock}, tonic::transport::ClientTlsConfig,
 };
 
 pub struct Application {

@@ -4,7 +4,7 @@ use {
         api::v3::{self as api, auth_service_client::AuthServiceClient},
         app::Application,
         service::auth::Authenticator,
-        NotificationType, PreparingInternal,
+        ui::{NotificationType, PreparingInternal},
     },
     slint::ComponentHandle,
     std::sync::Arc,

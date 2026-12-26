@@ -1,7 +1,7 @@
 use {
     crate::{
-        app::Application, MainInternal,
-        NotificationInfo, NotificationsInternal,
+        ui::{MainInternal, NotificationsInternal, NotificationInfo},
+        app::Application,
     },
     slint::{ComponentHandle, Global, Model, ModelRc, VecModel},
     std::{cell::Cell, process::Command, rc::Rc},
