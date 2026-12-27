@@ -32,6 +32,7 @@ export struct UIFile {
 
 export struct UIFilesArrayInfo {
     selected: int, // count of selected files
+    last_selected: int,
 }
 
 export struct UIFilesArray {
@@ -79,6 +80,7 @@ export global FilesInternal {
     }
 
     callback clear_selected_files();
+    callback select_files_range(from_idx: int, to_idx: int);
     pure callback get_selected_files() -> [ServerFileInfo];
 
     // -- UI callbacks adaptors -- //

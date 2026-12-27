@@ -158,6 +158,7 @@ impl UiActions for FilesActions {
                     inner: ModelRc::from(Rc::new(VecModel::from_iter(files))),
                     properties: ui::UIFilesArrayInfo {
                         selected: 0,
+                        last_selected: 0,
                     }
                 });
             },

@@ -77,29 +77,34 @@ component FileCeil {
 
     callback selected_single();
     callback selected_multi();
+    callback deselected_single();
     callback opened <=> touch.double-clicked;
     callback context-triggered();
 
     touch := TouchArea {
         pointer-event(event) => {
-            if event.kind == PointerEventKind.up {
-                if event.button == PointerEventButton.left {
-                    if event.modifiers.shift || event.modifiers.control {
-                        selected_multi()
-                    } else {
-                        selected_single()
-                    }
-                } else if event.button == PointerEventButton.right {
-                    context-triggered();
-                } 
+            if event.kind != PointerEventKind.up {
+                return;
             }
+
+            if event.button == PointerEventButton.left {
+                if selected {
+                    deselected_single();
+                } else if event.modifiers.shift || event.modifiers.control {
+                    selected_multi()
+                } else {
+                    selected_single()
+                }
+            } else if event.button == PointerEventButton.right {
+                context-triggered();
+            } 
         }
     }
 
     if touch.has-hover || selected : Rectangle {
         width: parent.width + hover-add-width;
         height: parent.height + hover-add-width;
-        opacity: 20%;
+        opacity: 15%;
         background: selected ? ColorSettings.active-color : ColorSettings.button-hover-color;
         border-color: red;
         border-width: selected ? 2px : 0;
@@ -523,7 +528,11 @@ component FilesWindow {
     private property <int> rows: Math.ceil(FilesInternal.files.inner.length / cols-count);
 
     callback context-triggered(string, length, length); // filename, mouse-x, mouse-y
-    callback selected(UIFile); // file
+
+    function select_file(id: int) {
+        FilesInternal.files.inner[id].properties.selected = true;
+        FilesInternal.files.properties.last-selected = id;
+    }
 
     scroll := ScrollView {
         width: parent.width - 3px; // minus slider width
@@ -550,13 +559,31 @@ component FilesWindow {
 
                 selected_single => {
                     FilesInternal.clear_selected_files();
-                    FilesInternal.files.inner[i].properties.selected = true;
-                    root.selected(file)
+                    select_file(i);
+                    FilesInternal.files.properties.selected = 1;
+                    debug("single", FilesInternal.files.properties.selected, FilesInternal.files.properties.last-selected);
                 }
 
                 selected_multi => {
-                    FilesInternal.files.inner[i].properties.selected = true;
-                    root.selected(file);
+                    // to avoid useless callback. Init this var before select file.
+                    let is_range_selected = FilesInternal.files.properties.selected != 0 && abs(FilesInternal.files.properties.last-selected - i) > 1;
+
+                    select_file(i);
+
+                    if is-range-selected {
+                        debug("range select");
+                        FilesInternal.select_files_range(FilesInternal.files.properties.last-selected, i);
+                    } else {
+                        FilesInternal.files.properties.selected += 1;
+                    }
+
+                    debug("multi", FilesInternal.files.properties.selected, FilesInternal.files.properties.last-selected);
+                }
+
+                deselected_single => {
+                    FilesInternal.files.inner[i].properties.selected = false;
+                    FilesInternal.files.properties.selected -= 1;
+                    debug("desel", FilesInternal.files.properties.selected, FilesInternal.files.properties.last-selected);
                 }
 
                 opened() => { 
@@ -580,8 +607,6 @@ component FilesWindow {
 }
 
 export component FilesServiceField inherits FieldBackground {
-    in-out property <UIFile> last-selected;
-
     private property <length> fields-padding: 10px;
 
     TouchArea {
@@ -646,6 +671,7 @@ export component FilesServiceField inherits FieldBackground {
             if InputSettings.input-action == InputAction.MakeDirectory {
                 FilesInternal.mkdir(FilesInternal.path.inner, name);
             } else if InputSettings.input-action == InputAction.Rename {
+                let last-selected = FilesInternal.files.inner[FilesInternal.files.properties.last-selected];
                 FilesInternal.rename({
                     server_path: last-selected.info.server-path,
                     kind: last-selected.info.kind,
