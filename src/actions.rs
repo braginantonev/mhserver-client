@@ -178,16 +178,9 @@ impl UiActions for FilesActions {
             },
             
             FilesActions::UpdateCurrentDirPath(path) => {
-                let path_str = path.to_string();
-                let path = if path.is_root() {
-                    vec![String::from("root")]
-                } else {
-                    path.into()
-                };
-                 
                 win.global::<ui::FilesInternal>().set_path(ui::UIPath {
-                    inner: path_str.into(),
-                    tree: ModelRc::from(Rc::new(VecModel::from_iter(path
+                    inner: path.to_string().into(),
+                    tree: ModelRc::from(Rc::new(VecModel::from_iter(Into::<Vec<String>>::into(path)
                         .into_iter()
                         .map(|dir| dir.into())
                     )))

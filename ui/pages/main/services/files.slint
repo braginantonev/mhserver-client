@@ -6,7 +6,7 @@ import { FilesStates } from "../../../globals/state/enums.slint";
 import { FilesSettings, ColorSettings } from "../../../globals/settings.slint";
 import { Assets } from "../../../assets.slint";
 import { MenuSeparator } from "../../../components/base.slint";
-import { FilesInternal, LoadInfo, UIFile, ServerFileKind, LoadKind } from "../../../globals/internal/files.slint";
+import { FilesInternal, LoadInfo, UIFile, ServerFileKind, LoadKind, ServerFileInfo } from "../../../globals/internal/files.slint";
 
 //* ----------------- General ----------------- *//
 
@@ -397,6 +397,7 @@ component PathElement inherits HorizontalLayout {
 
     Text {
         text: ">";
+        vertical-alignment: center;
         font-size: font-size;
     }
 
@@ -408,7 +409,18 @@ component PathElement inherits HorizontalLayout {
 }
 
 component Path {
-    HorizontalLayout {
+    private property <bool> enabled: FilesInternal.path.tree.length != 0;
+   
+    // placeholder
+    if !enabled: Text {
+        x: 0;
+        text: @tr("Файловый менеджер");
+        vertical-alignment: center;
+        font-size: 16pt;
+        color: gray;
+    }
+
+    if enabled: HorizontalLayout {
         alignment: start;
         spacing: 5px;
         for file[i] in FilesInternal.path.tree: PathElement {
@@ -425,21 +437,20 @@ component Path {
 //* ----------------- Status bar ----------------- *//
 
 component SelectExtender {
-    in property <UIFile> last-selected;
-
     private property <bool> enabled: FilesInternal.files.properties.selected != 0;
     private property <bool> multi: FilesInternal.files.properties.selected > 1;
+    private property <ServerFileInfo> last-selected: FilesInternal.files.inner[FilesInternal.files.properties.last-selected].info;
     
     private property <string> file-type: enabled
         ? multi 
         ? @tr("Файлов")
-        : last-selected.info.kind == ServerFileKind.Directory
+        : last-selected.kind == ServerFileKind.Directory
         ? @tr("Каталог")
         : @tr("Файл")
         : ""; // empty
     
     private property <string> size: enabled && !multi
-        ? last-selected.info.size
+        ? last-selected.size
         : ""; // empty
     
     private property <string> counts: FilesInternal.files.inner.length < 5
@@ -453,7 +464,7 @@ component SelectExtender {
         text: enabled
             ? multi
             ? @tr("Выбрано: {}", counts)
-            : @tr("Выбрано: {} ({}) {}", last-selected.info.name, file-type, size)
+            : @tr("Выбрано: {} ({}) {}", last-selected.name, file-type, size)
             : counts;
     }
 }

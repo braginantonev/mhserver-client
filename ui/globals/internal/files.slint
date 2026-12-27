@@ -70,7 +70,7 @@ export struct Target {
 export global FilesInternal {
     out property <FilesStates> state: FilesStates.Normal;
     
-    in-out property <UIPath> path: { inner: "root", tree: ["root"] };
+    in-out property <UIPath> path;
     in-out property <[LoadInfo]> load-files;
     in-out property <string> available-space: "undefined"; // string, because it's not a bytes
     in-out property <UIFilesArray> files;
